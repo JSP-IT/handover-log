@@ -1,1 +1,852 @@
-{"openapi": "3.1.0", "info": {"title": "Handover Log API", "version": "1.0.0"}, "paths": {}}
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Handover Log API",
+    "version": "1.0.0",
+    "summary": "Versioned integration API of Handover Log for checklist apps, business calendars and other systems.",
+    "description": "The integration API of Handover Log (Vuoronvaihto), under `/api/v1`.\n\nConventions:\n\n- JSON in UTF-8, field names in camelCase. Clients ignore fields they do not know, and the API ignores request fields it does not know.\n- Ids are UUIDs that never change. URLs are for people; never use them as ids.\n- Dates are `YYYY-MM-DD`; timestamps are RFC 3339 in UTC.\n- Lists are `{\"items\": [...], \"nextCursor\": ...}`; `nextCursor` is null on the last page.\n- Errors are `{\"error\": code, \"message\": text}`; the code is never translated, the message follows `Accept-Language` (`fi` or `en`).\n- Every response carries `Cache-Control: no-store`.\n- The representations name no people. Whether a handover has been acknowledged is visible, not who acknowledged it.\n\nAuthentication: `Authorization: Bearer <API key>` with a key that an administrator creates on the Integrations page (`hlk_…`, read or read and write), or, when single sign-on is configured, a person's access token whose audience contains the app's client id. A person's token has the person's own permissions.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://handovers.example.com",
+      "description": "An installation of Handover Log (each installation has its own address)."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    { "name": "Teams", "description": "Teams, their work areas and the handover templates." },
+    { "name": "Handovers", "description": "Shift and responsibility handovers." },
+    { "name": "Follow-ups", "description": "Follow-up responsibilities from handovers." },
+    { "name": "Calendar", "description": "Shifts and due dates for business calendars." },
+    { "name": "Meta", "description": "This document." }
+  ],
+  "paths": {
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": ["Meta"],
+        "operationId": "getOpenApi",
+        "summary": "This OpenAPI document",
+        "description": "Served without authentication.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The OpenAPI 3.1 document.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/teams": {
+      "get": {
+        "tags": ["Teams"],
+        "operationId": "listTeams",
+        "summary": "List teams",
+        "description": "The teams whose handovers the caller sees, with their work areas. An API key sees every team. All teams are in one page.",
+        "parameters": [{ "$ref": "#/components/parameters/AcceptLanguage" }],
+        "responses": {
+          "200": {
+            "description": "The teams.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TeamList" },
+                "examples": {
+                  "warehouse": {
+                    "summary": "One team with two work areas",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11",
+                          "name": "Warehouse",
+                          "description": "Goods-in, cold storage and dispatch in three shifts.",
+                          "timeZone": "Europe/Helsinki",
+                          "active": true,
+                          "workAreas": [
+                            { "id": "9b2d7c0e-3f6a-4f0e-8a51-2c1d0e9f7a22", "name": "Cold storage", "active": true },
+                            { "id": "c4e8a1b2-7d3f-4a6e-9b05-1f2e3d4c5b33", "name": "Goods-in", "active": true }
+                          ]
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "tags": ["Teams"],
+        "operationId": "listTemplates",
+        "summary": "List handover templates",
+        "description": "The active templates the caller can use: those of their teams and those for every team (`team` is null).",
+        "parameters": [{ "$ref": "#/components/parameters/AcceptLanguage" }],
+        "responses": {
+          "200": {
+            "description": "The templates.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TemplateList" },
+                "examples": {
+                  "general": {
+                    "summary": "A template for every team",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c44",
+                          "name": "Shift handover",
+                          "description": "General template for every team.",
+                          "team": null,
+                          "sections": [
+                            { "title": "Situation at the end of the shift", "kind": "notes", "guidance": "What does the next shift need to know first?", "required": true, "items": [] },
+                            { "title": "End of shift", "kind": "checklist", "guidance": null, "required": false, "items": ["Till balanced", "Keys returned"] }
+                          ]
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/handovers": {
+      "get": {
+        "tags": ["Handovers"],
+        "operationId": "listHandovers",
+        "summary": "List handovers",
+        "description": "Handovers the caller sees, the latest shift end first. Drafts appear only to their author. Use `nextCursor` for the next page.",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "name": "team", "in": "query", "description": "Only the handovers of this team.", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "status", "in": "query", "description": "Only handovers with this status.", "schema": { "$ref": "#/components/schemas/HandoverStatus" } },
+          { "name": "from", "in": "query", "description": "Only shifts that ended on or after this day (organisation's time zone).", "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "description": "Only shifts that ended on or before this day (organisation's time zone).", "schema": { "type": "string", "format": "date" } },
+          { "name": "q", "in": "query", "description": "Words that must all appear in the handover's text, sections, activities, follow-ups or amendments.", "schema": { "type": "string", "maxLength": 200 } },
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of handovers.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HandoverPage" },
+                "examples": {
+                  "page": {
+                    "summary": "One handover and more to come",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                          "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+                          "workArea": { "id": "9b2d7c0e-3f6a-4f0e-8a51-2c1d0e9f7a22", "name": "Cold storage" },
+                          "title": "Night shift: cold room alarm",
+                          "shiftLabel": "Night",
+                          "shiftStart": "2027-03-21T20:00:00Z",
+                          "shiftEnd": "2027-03-22T04:00:00Z",
+                          "priority": "urgent",
+                          "status": "submitted",
+                          "submittedAt": "2027-03-22T03:55:00Z",
+                          "acknowledgedAt": null,
+                          "version": 1,
+                          "url": "https://handovers.example.com/handovers/42"
+                        }
+                      ],
+                      "nextCursor": "NjM4NzYwODY0MDAwMDAwMDAwLjQy"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Handovers"],
+        "operationId": "createHandover",
+        "summary": "Create a submitted handover",
+        "description": "Creates a handover and submits it at once, for example from a completed checklist run. With an API key the handover has no author: `source.title` (or the key's name) is shown instead, and the next shift acknowledges it as usual. With a person's token the person is the author. Follow-ups created through the API are for the whole team (no assignee). Needs write access. Send an `Idempotency-Key` when the request may be retried: a repeat with the same body answers 200 with the handover created earlier.",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/HandoverInput" },
+              "examples": {
+                "checklist": {
+                  "summary": "A handover from a checklist run",
+                  "value": {
+                    "team": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11",
+                    "title": "Closing round",
+                    "shiftStart": "2027-03-22T14:00:00Z",
+                    "shiftEnd": "2027-03-22T22:00:00Z",
+                    "priority": "high",
+                    "summary": "Two items were not done.",
+                    "sections": [
+                      { "title": "Closing round", "kind": "checklist", "items": [ { "label": "Doors locked", "checked": true }, { "label": "Alarm armed", "checked": false } ] }
+                    ],
+                    "followUps": [ { "title": "Arm the alarm", "dueDate": "2027-03-23", "priority": "high" } ],
+                    "source": { "app": "business-checklists", "title": "Checklists", "url": "https://checklists.example.com/runs/7" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A repeat of an earlier request with the same `Idempotency-Key` and body: the handover created then.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
+          },
+          "201": {
+            "description": "The handover was created and submitted.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" },
+              "Location": { "description": "The address of the new handover in the API.", "schema": { "type": "string" } }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
+          "422": { "$ref": "#/components/responses/IdempotencyKeyReused" }
+        }
+      }
+    },
+    "/api/v1/handovers/{id}": {
+      "get": {
+        "tags": ["Handovers"],
+        "operationId": "getHandover",
+        "summary": "Get a handover with its content",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "name": "id", "in": "path", "required": true, "description": "The handover's id.", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The handover.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/follow-ups": {
+      "get": {
+        "tags": ["Follow-ups"],
+        "operationId": "listFollowUps",
+        "summary": "List follow-ups",
+        "description": "Follow-ups of submitted handovers the caller sees, oldest first. Open ones by default.",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "name": "team", "in": "query", "description": "Only the follow-ups of this team's handovers.", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "status", "in": "query", "description": "open (default), done, cancelled or all.", "schema": { "type": "string", "enum": ["open", "done", "cancelled", "all"], "default": "open" } },
+          { "name": "dueBy", "in": "query", "description": "Only follow-ups due on or before this day.", "schema": { "type": "string", "format": "date" } },
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of follow-ups.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FollowUpPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/follow-ups/{id}/complete": {
+      "post": {
+        "tags": ["Follow-ups"],
+        "operationId": "completeFollowUp",
+        "summary": "Mark a follow-up done",
+        "description": "Marks an open follow-up done, with an optional note. Completing a follow-up that is already done changes nothing and answers 200. Needs write access; accepts `Idempotency-Key`.",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "name": "id", "in": "path", "required": true, "description": "The follow-up's id.", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CompleteInput" },
+              "examples": { "note": { "summary": "With a note", "value": { "note": "Seal replaced." } } }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The follow-up.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FollowUp" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "422": { "$ref": "#/components/responses/IdempotencyKeyReused" }
+        }
+      }
+    },
+    "/api/v1/calendar": {
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "getCalendar",
+        "summary": "Shifts and due dates for a range of days",
+        "description": "For business calendars: the handed-over shifts that overlap the range (`shift`, with start and end) and the due days of open follow-ups in the range (`followup_due`, with a date), sorted by time. Drafts are left out.",
+        "parameters": [
+          { "$ref": "#/components/parameters/AcceptLanguage" },
+          { "name": "from", "in": "query", "required": true, "description": "The first day.", "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "required": true, "description": "The last day, at most 92 days after the first (inclusive).", "schema": { "type": "string", "format": "date" } },
+          { "name": "tz", "in": "query", "description": "IANA time zone that defines the days; the organisation's by default.", "schema": { "type": "string", "examples": ["Europe/Helsinki"] } },
+          { "name": "team", "in": "query", "description": "Only this team.", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The calendar items, in one page.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CalendarList" },
+                "examples": {
+                  "week": {
+                    "summary": "A shift and a due date",
+                    "value": {
+                      "items": [
+                        {
+                          "id": "handover:8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                          "kind": "shift",
+                          "title": "Night shift: cold room alarm",
+                          "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+                          "start": "2027-03-21T20:00:00Z",
+                          "end": "2027-03-22T04:00:00Z",
+                          "date": null,
+                          "status": "submitted",
+                          "priority": "urgent",
+                          "handoverId": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                          "url": "https://handovers.example.com/handovers/42"
+                        },
+                        {
+                          "id": "followup:1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e77",
+                          "kind": "followup_due",
+                          "title": "Order a check of the cold room door seal",
+                          "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+                          "start": null,
+                          "end": null,
+                          "date": "2027-03-22",
+                          "status": "open",
+                          "priority": "urgent",
+                          "handoverId": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                          "url": "https://handovers.example.com/handovers/42"
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "handoverEvent": {
+      "post": {
+        "operationId": "handoverEvent",
+        "summary": "A handover event (CloudEvents 1.0, Standard Webhooks)",
+        "description": "Sent to every enabled endpoint that subscribes to the event type: `fi.jsp-it.handover-log.handover.submitted.v1`, `handover.acknowledged.v1`, `handover.amended.v1`, `followup.assigned.v1` and `followup.completed.v1` (with the same prefix), and `webhook.test.v1` from the test button. The headers `webhook-id` (the same on every retry), `webhook-timestamp` and `webhook-signature` (`v1,<base64 of HMAC-SHA256 over \"id.timestamp.body\">`, with the endpoint's secret) follow Standard Webhooks. Answer 2xx quickly; 5xx and timeouts are retried for about a day, other answers are not, and 410 turns the endpoint off.",
+        "security": [],
+        "parameters": [
+          { "name": "webhook-id", "in": "header", "required": true, "description": "The event id; the same on every attempt.", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "webhook-timestamp", "in": "header", "required": true, "description": "Seconds since the Unix epoch, of this attempt.", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "webhook-signature", "in": "header", "required": true, "description": "The signature.", "schema": { "type": "string", "pattern": "^v1,[A-Za-z0-9+/=]+$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/cloudevents+json": {
+              "schema": { "$ref": "#/components/schemas/Event" },
+              "examples": {
+                "acknowledged": {
+                  "summary": "A handover was acknowledged",
+                  "value": {
+                    "specversion": "1.0",
+                    "id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+                    "source": "urn:jsp-it:handover-log:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77",
+                    "type": "fi.jsp-it.handover-log.handover.acknowledged.v1",
+                    "time": "2027-03-22T04:10:00.000Z",
+                    "subject": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                    "datacontenttype": "application/json",
+                    "data": {
+                      "handover": {
+                        "id": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+                        "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+                        "workArea": null,
+                        "title": "Night shift: cold room alarm",
+                        "shiftLabel": "Night",
+                        "shiftStart": "2027-03-21T20:00:00Z",
+                        "shiftEnd": "2027-03-22T04:00:00Z",
+                        "priority": "urgent",
+                        "status": "acknowledged",
+                        "submittedAt": "2027-03-22T03:55:00Z",
+                        "acknowledgedAt": "2027-03-22T04:10:00Z",
+                        "version": 2,
+                        "url": "https://handovers.example.com/handovers/42"
+                      },
+                      "followUp": null,
+                      "amendment": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Received. Any 2xx status is a delivery." }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API key (`hlk_…`) from the Integrations page, or with single sign-on a person's access token for this app."
+      }
+    },
+    "parameters": {
+      "AcceptLanguage": {
+        "name": "Accept-Language",
+        "in": "header",
+        "description": "The language of error messages: fi or en.",
+        "schema": { "type": "string", "examples": ["fi", "en-GB,en;q=0.8"] }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Makes a retry safe for 24 hours: the same key and body answer as the first request did, without doing the work again.",
+        "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,80}$" }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Page size, 1 to 100.",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "The `nextCursor` of the previous page. Opaque.",
+        "schema": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "headers": {
+      "CacheControlNoStore": {
+        "description": "Responses are never cached.",
+        "schema": { "type": "string", "const": "no-store" }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is not valid, or a rule of handovers refused it (the code tells which, such as `validation`, `team` or `shift`).",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "validation": { "value": { "error": "validation", "message": "Check the request: a field is missing or not valid.", "detail": "team is required." } } }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "No credentials, or not valid ones. The answer has `WWW-Authenticate: Bearer`.",
+        "headers": { "WWW-Authenticate": { "schema": { "type": "string" } } },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "missing": { "value": { "error": "unauthorized", "message": "Authenticate with an API key or an access token: Authorization: Bearer …" } } }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The key has no write access (`insufficient_scope`), or the person has no access to this app or to the action.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "scope": { "value": { "error": "insufficient_scope", "message": "The API key does not allow this. Changes need a key with write access." } } }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found, or not visible to the caller.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "missing": { "value": { "error": "not_found", "message": "Not found, or not visible to you." } } }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "A conflict with the current state (such as `followup_closed`), or `idempotency_key_in_use` while the first request with the key is still running.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "inUse": { "value": { "error": "idempotency_key_in_use", "message": "A request with the same Idempotency-Key is still being processed. Try again in a moment." } } }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "The body is larger than 1 MB.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "IdempotencyKeyReused": {
+        "description": "The `Idempotency-Key` was used with another request.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "reused": { "value": { "error": "idempotency_key_reused", "message": "The Idempotency-Key was already used with another request." } } }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$", "description": "Stable code, never translated." },
+          "message": { "type": "string", "description": "Explanation in the language of Accept-Language." },
+          "detail": { "type": "string", "description": "Which field or value is not valid." }
+        }
+      },
+      "Ref": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" }
+        }
+      },
+      "Priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+      "HandoverStatus": { "type": "string", "enum": ["draft", "submitted", "acknowledged"] },
+      "FollowUpStatus": { "type": "string", "enum": ["open", "done", "cancelled"] },
+      "WorkArea": {
+        "type": "object",
+        "required": ["id", "name", "active"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "active": { "type": "boolean" }
+        }
+      },
+      "Team": {
+        "type": "object",
+        "required": ["id", "name", "description", "timeZone", "active", "workAreas"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "timeZone": { "type": "string", "description": "IANA time zone of the team." },
+          "active": { "type": "boolean" },
+          "workAreas": { "type": "array", "items": { "$ref": "#/components/schemas/WorkArea" } }
+        }
+      },
+      "TeamList": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Team" } },
+          "nextCursor": { "type": "null" }
+        }
+      },
+      "TemplateSection": {
+        "type": "object",
+        "required": ["title", "kind", "guidance", "required", "items"],
+        "properties": {
+          "title": { "type": "string" },
+          "kind": { "type": "string", "enum": ["notes", "checklist"] },
+          "guidance": { "type": ["string", "null"] },
+          "required": { "type": "boolean" },
+          "items": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "required": ["id", "name", "description", "team", "sections"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "team": { "oneOf": [{ "$ref": "#/components/schemas/Ref" }, { "type": "null" }] },
+          "sections": { "type": "array", "items": { "$ref": "#/components/schemas/TemplateSection" } }
+        }
+      },
+      "TemplateList": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Template" } },
+          "nextCursor": { "type": "null" }
+        }
+      },
+      "HandoverSummary": {
+        "type": "object",
+        "required": ["id", "team", "workArea", "title", "shiftLabel", "shiftStart", "shiftEnd", "priority", "status", "submittedAt", "acknowledgedAt", "version", "url"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "team": { "$ref": "#/components/schemas/Ref" },
+          "workArea": { "oneOf": [{ "$ref": "#/components/schemas/Ref" }, { "type": "null" }] },
+          "title": { "type": "string" },
+          "shiftLabel": { "type": ["string", "null"] },
+          "shiftStart": { "type": "string", "format": "date-time" },
+          "shiftEnd": { "type": "string", "format": "date-time" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "status": { "$ref": "#/components/schemas/HandoverStatus" },
+          "submittedAt": { "type": ["string", "null"], "format": "date-time" },
+          "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" },
+          "version": { "type": "integer", "minimum": 1, "description": "Grows with every change." },
+          "url": { "type": ["string", "null"], "format": "uri", "description": "The handover's page, when the app's public address is configured." }
+        }
+      },
+      "HandoverPage": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/HandoverSummary" } },
+          "nextCursor": { "type": ["string", "null"] }
+        }
+      },
+      "ChecklistItem": {
+        "type": "object",
+        "required": ["label", "checked"],
+        "properties": {
+          "label": { "type": "string", "maxLength": 200 },
+          "checked": { "type": "boolean" }
+        }
+      },
+      "Section": {
+        "type": "object",
+        "required": ["title", "kind", "required", "text", "items"],
+        "properties": {
+          "title": { "type": "string" },
+          "kind": { "type": "string", "enum": ["notes", "checklist"] },
+          "required": { "type": "boolean" },
+          "text": { "type": ["string", "null"] },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ChecklistItem" } }
+        }
+      },
+      "Activity": {
+        "type": "object",
+        "required": ["text", "done"],
+        "properties": {
+          "text": { "type": "string", "maxLength": 300 },
+          "done": { "type": "boolean" },
+          "note": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "Amendment": {
+        "type": "object",
+        "required": ["id", "createdAt", "reason", "text", "acknowledged", "acknowledgedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "reason": { "type": "string" },
+          "text": { "type": "string" },
+          "acknowledged": { "type": "boolean" },
+          "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "app": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 40, "description": "The other app's id, such as business-checklists." },
+          "title": { "type": ["string", "null"], "maxLength": 100, "description": "Shown as the author of the handover." },
+          "url": { "type": ["string", "null"], "format": "uri", "maxLength": 500, "description": "The record in the other app (http or https)." }
+        }
+      },
+      "FollowUp": {
+        "type": "object",
+        "required": ["id", "handoverId", "title", "priority", "status", "dueDate", "assigned", "completedAt", "version"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "handoverId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "status": { "$ref": "#/components/schemas/FollowUpStatus" },
+          "dueDate": { "type": ["string", "null"], "format": "date" },
+          "assigned": { "type": "boolean", "description": "Whether a person is responsible; who is not shown." },
+          "completedAt": { "type": ["string", "null"], "format": "date-time" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "FollowUpPage": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/FollowUp" } },
+          "nextCursor": { "type": ["string", "null"] }
+        }
+      },
+      "Handover": {
+        "type": "object",
+        "required": ["id", "team", "workArea", "title", "shiftLabel", "shiftStart", "shiftEnd", "priority", "status", "summary", "createdAt", "submittedAt",
+          "acknowledgedAt", "version", "source", "sections", "activities", "followUps", "amendments", "url"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "team": { "$ref": "#/components/schemas/Ref" },
+          "workArea": { "oneOf": [{ "$ref": "#/components/schemas/Ref" }, { "type": "null" }] },
+          "title": { "type": "string" },
+          "shiftLabel": { "type": ["string", "null"] },
+          "shiftStart": { "type": "string", "format": "date-time" },
+          "shiftEnd": { "type": "string", "format": "date-time" },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "status": { "$ref": "#/components/schemas/HandoverStatus" },
+          "summary": { "type": ["string", "null"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "submittedAt": { "type": ["string", "null"], "format": "date-time" },
+          "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" },
+          "version": { "type": "integer", "minimum": 1 },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/Source" }, { "type": "null" }] },
+          "sections": { "type": "array", "items": { "$ref": "#/components/schemas/Section" } },
+          "activities": { "type": "array", "items": { "$ref": "#/components/schemas/Activity" } },
+          "followUps": { "type": "array", "items": { "$ref": "#/components/schemas/FollowUp" } },
+          "amendments": { "type": "array", "items": { "$ref": "#/components/schemas/Amendment" } },
+          "url": { "type": ["string", "null"], "format": "uri" }
+        }
+      },
+      "HandoverInput": {
+        "type": "object",
+        "required": ["team", "title", "shiftStart", "shiftEnd"],
+        "properties": {
+          "team": { "type": "string", "format": "uuid" },
+          "workArea": { "type": ["string", "null"], "format": "uuid", "description": "A work area of the team." },
+          "template": { "type": ["string", "null"], "format": "uuid", "description": "The template the handover follows, for reports." },
+          "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+          "shiftLabel": { "type": ["string", "null"], "maxLength": 60 },
+          "shiftStart": { "type": "string", "format": "date-time" },
+          "shiftEnd": { "type": "string", "format": "date-time", "description": "After shiftStart, at most 31 days later." },
+          "priority": { "type": ["string", "null"], "enum": ["normal", "high", "urgent", null], "default": "normal" },
+          "summary": { "type": ["string", "null"], "maxLength": 4000 },
+          "sections": {
+            "type": ["array", "null"],
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "required": ["title"],
+              "properties": {
+                "title": { "type": "string", "maxLength": 100 },
+                "kind": { "type": "string", "enum": ["notes", "checklist"], "default": "notes" },
+                "text": { "type": ["string", "null"], "maxLength": 4000 },
+                "items": { "type": ["array", "null"], "maxItems": 50, "items": { "$ref": "#/components/schemas/ChecklistItem" } }
+              }
+            }
+          },
+          "activities": { "type": ["array", "null"], "maxItems": 100, "items": { "$ref": "#/components/schemas/Activity" } },
+          "followUps": {
+            "type": ["array", "null"],
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": ["title"],
+              "properties": {
+                "title": { "type": "string", "maxLength": 200 },
+                "detail": { "type": ["string", "null"], "maxLength": 2000 },
+                "dueDate": { "type": ["string", "null"], "format": "date" },
+                "priority": { "type": ["string", "null"], "enum": ["normal", "high", "urgent", null], "default": "normal" }
+              }
+            }
+          },
+          "source": { "oneOf": [{ "$ref": "#/components/schemas/Source" }, { "type": "null" }] }
+        }
+      },
+      "CompleteInput": {
+        "type": "object",
+        "properties": {
+          "note": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "CalendarItem": {
+        "type": "object",
+        "required": ["id", "kind", "title", "team", "start", "end", "date", "status", "priority", "handoverId", "url"],
+        "properties": {
+          "id": { "type": "string", "description": "handover:<uuid> or followup:<uuid>; stable." },
+          "kind": { "type": "string", "enum": ["shift", "followup_due"] },
+          "title": { "type": "string" },
+          "team": { "$ref": "#/components/schemas/Ref" },
+          "start": { "type": ["string", "null"], "format": "date-time", "description": "Start of the shift (shift)." },
+          "end": { "type": ["string", "null"], "format": "date-time", "description": "End of the shift (shift)." },
+          "date": { "type": ["string", "null"], "format": "date", "description": "The due day (followup_due)." },
+          "status": { "type": "string", "description": "The handover's or the follow-up's status." },
+          "priority": { "$ref": "#/components/schemas/Priority" },
+          "handoverId": { "type": "string", "format": "uuid" },
+          "url": { "type": ["string", "null"], "format": "uri" }
+        }
+      },
+      "CalendarList": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/CalendarItem" } },
+          "nextCursor": { "type": "null" }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "description": "A CloudEvents 1.0 event in JSON structured mode. See docs/events/ for the schema of data per type.",
+        "required": ["specversion", "id", "source", "type", "time", "subject", "datacontenttype", "data"],
+        "properties": {
+          "specversion": { "const": "1.0" },
+          "id": { "type": "string", "format": "uuid" },
+          "source": { "type": "string", "pattern": "^urn:jsp-it:handover-log:[A-Za-z0-9][A-Za-z0-9-]{0,63}$" },
+          "type": { "type": "string", "pattern": "^fi\\.jsp-it\\.handover-log\\.[a-z]+(-[a-z]+)*\\.[a-z]+(-[a-z]+)*\\.v1$" },
+          "time": { "type": "string", "format": "date-time" },
+          "subject": { "type": "string", "description": "The id of the handover, follow-up or amendment the event is about." },
+          "datacontenttype": { "const": "application/json" },
+          "data": { "type": "object" }
+        }
+      }
+    }
+  }
+}

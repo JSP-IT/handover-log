@@ -42,6 +42,16 @@ builder.Services.AddSingleton(suite);
 builder.Services.AddSingleton<RetentionService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RetentionService>());
 
+// The integration API and webhooks. Nothing is sent until an administrator adds a webhook endpoint.
+var outboundGuard = new OutboundGuard(config.GetValue("Webhooks:AllowPrivateNetworks", false));
+builder.Services.AddSingleton(outboundGuard);
+builder.Services.AddSingleton<IdempotencyStore>();
+builder.Services.AddSingleton<IntegrationService>();
+builder.Services.AddHttpClient(WebhookDispatcher.ClientName, client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(outboundGuard.CreateHandler);
+builder.Services.AddSingleton<WebhookDispatcher>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
+
 builder.Services.Configure<EmailOptions>(config.GetSection("Email"));
 builder.Services.AddSingleton<IEmailTransport, SmtpTransport>();
 builder.Services.AddSingleton<EmailNotifier>();
@@ -173,6 +183,7 @@ app.MapHealthChecks("/health");
 Endpoints.Map(app);
 HandoverLog.Reports.ReportEndpoints.Map(app);
 app.MapSingleSignOn();
+app.MapApi();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.RunAsync();

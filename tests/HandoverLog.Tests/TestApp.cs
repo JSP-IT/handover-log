@@ -5,6 +5,7 @@ using HandoverLog.Domain;
 using HandoverLog.Handovers;
 using HandoverLog.Integration;
 using HandoverLog.Suite;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,31 @@ public sealed class RecordingNotifier : IHandoverNotifier
     public ConcurrentQueue<HandoverEvent> Events { get; } = new();
 
     public void Enqueue(HandoverEvent handoverEvent) => Events.Enqueue(handoverEvent);
+}
+
+/// <summary>A webhook receiver in memory: records every request and answers with the next queued status (200 when none).</summary>
+public sealed class FakeWebhookReceiver : HttpMessageHandler, IHttpClientFactory
+{
+    public sealed record Received(Uri Url, Dictionary<string, string> Headers, string ContentType, byte[] Body);
+
+    public ConcurrentQueue<Received> Requests { get; } = new();
+
+    public ConcurrentQueue<int> Answers { get; } = new();
+
+    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+        var body = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+        Requests.Enqueue(new Received(request.RequestUri!, headers, request.Content?.Headers.ContentType?.ToString() ?? "", body));
+        var status = Answers.TryDequeue(out var next) ? next : 200;
+        if (status == 0)
+        {
+            throw new HttpRequestException("Connection refused (test).");
+        }
+        return new HttpResponseMessage((System.Net.HttpStatusCode)status);
+    }
 }
 
 /// <summary>
@@ -66,6 +92,12 @@ public sealed class TestApp : IAsyncDisposable
     public SettingsService Settings => provider.GetRequiredService<SettingsService>();
 
     public IDbContextFactory<HandoverDbContext> Db => provider.GetRequiredService<IDbContextFactory<HandoverDbContext>>();
+
+    public IntegrationService Integrations => provider.GetRequiredService<IntegrationService>();
+
+    public WebhookDispatcher Dispatcher => provider.GetRequiredService<WebhookDispatcher>();
+
+    public FakeWebhookReceiver Receiver => provider.GetRequiredService<FakeWebhookReceiver>();
 
     /// <summary>The connection settings of a fresh database, for a test server of the whole application.</summary>
     public static Dictionary<string, string?> NewDatabase(out string? sqlitePath)
@@ -112,6 +144,13 @@ public sealed class TestApp : IAsyncDisposable
         services.AddSingleton<AdminService>();
         services.AddSingleton<AccountService>();
         services.AddSingleton<RetentionService>();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        services.AddSingleton(new OutboundGuard(allowPrivateNetworks: false));
+        services.AddSingleton<IntegrationService>();
+        services.AddSingleton<IdempotencyStore>();
+        services.AddSingleton<FakeWebhookReceiver>();
+        services.AddSingleton<IHttpClientFactory>(sp => sp.GetRequiredService<FakeWebhookReceiver>());
+        services.AddSingleton<WebhookDispatcher>();
 
         var app = new TestApp(services.BuildServiceProvider(), path);
         await using (var db = await app.Db.CreateDbContextAsync())

@@ -1,0 +1,398 @@
+@page "/admin/integrations"
+@attribute [Authorize(Roles = "Admin")]
+@using HandoverLog.Integration
+@inject IntegrationService Service
+@inject SettingsService SettingsService
+
+<PageTitle>@T["nav.integrations"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.integrations"]</h1>
+        <p>@T["integration.subtitle"]</p>
+    </div>
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-error mb-1" role="alert">@error</div>
+}
+@if (shownSecret is not null)
+{
+    <div class="alert alert-warn mb-1" role="status">
+        <div class="stack-sm grow">
+            <strong>@shownSecretTitle</strong>
+            <p>@T["integration.secret_once"]</p>
+            <p><code class="code" id="shown-secret">@shownSecret</code></p>
+            <button type="button" class="btn btn-secondary btn-sm" @onclick="() => shownSecret = null">@T["integration.secret_saved"]</button>
+        </div>
+    </div>
+}
+
+<div class="layout-2">
+    <div class="stack">
+        <section class="card" aria-labelledby="keys-title">
+            <div class="card-head">
+                <h2 id="keys-title">@T["integration.keys"]</h2>
+            </div>
+            @if (keys.Count == 0)
+            {
+                <p class="card-body muted">@T["integration.keys_none"]</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T["admin.name"]</th>
+                                <th scope="col">@T["integration.key"]</th>
+                                <th scope="col">@T["integration.scopes"]</th>
+                                <th scope="col">@T["integration.last_used"]</th>
+                                <th scope="col">@T["admin.status"]</th>
+                                <th scope="col"><span class="sr-only">@T["integration.actions"]</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var key in keys)
+                            {
+                                <tr>
+                                    <td><strong>@key.Name</strong><div class="small muted">@T["integration.created", Display.When(Clock, key.CreatedUtc)]</div></td>
+                                    <td class="code">@(key.Prefix)…</td>
+                                    <td>@(key.Scopes.HasFlag(ApiScopes.Write) ? T["integration.scope_write"] : T["integration.scope_read"])</td>
+                                    <td class="small">@(key.LastUsedUtc is { } used ? Display.When(Clock, used) : T["integration.never"])</td>
+                                    <td>
+                                        <span class="badge @(key.IsActive ? "badge-ok" : "")">@(key.IsActive ? T["admin.active"] : T["integration.revoked"])</span>
+                                    </td>
+                                    <td>
+                                        @if (key.IsActive)
+                                        {
+                                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => RevokeAsync(key)"
+                                                    aria-label="@T["integration.revoke_named", key.Name]">@T["integration.revoke"]</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <form class="card-body stack-sm" @onsubmit="CreateKeyAsync">
+                <h3>@T["integration.new_key"]</h3>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="k-name">@T["admin.name"]</label>
+                        <input id="k-name" class="input" maxlength="100" @bind="keyName" />
+                        <span class="hint">@T["integration.key_name_hint"]</span>
+                    </div>
+                    <div class="field">
+                        <label for="k-scope">@T["integration.scopes"]</label>
+                        <select id="k-scope" class="input" @bind="keyWrite">
+                            <option value="False">@T["integration.scope_read"]</option>
+                            <option value="True">@T["integration.scope_write"]</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">@T["integration.create_key"]</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="card" aria-labelledby="hooks-title">
+            <div class="card-head">
+                <h2 id="hooks-title">@T["integration.webhooks"]</h2>
+            </div>
+            @if (endpoints.Count == 0)
+            {
+                <p class="card-body muted">@T["integration.webhooks_none"]</p>
+            }
+            else
+            {
+                <ul class="card-list">
+                    @foreach (var item in endpoints)
+                    {
+                        var endpoint = item.Endpoint;
+                        <li class="stack-sm">
+                            <div class="row-between">
+                                <div>
+                                    <strong class="code">@endpoint.Url</strong>
+                                    @if (!string.IsNullOrEmpty(endpoint.Description))
+                                    {
+                                        <div class="small muted">@endpoint.Description</div>
+                                    }
+                                </div>
+                                <span class="badge @(endpoint.IsEnabled ? "badge-ok" : "")">@(endpoint.IsEnabled ? T["integration.on"] : T["integration.off"])</span>
+                            </div>
+                            <p class="small">@EventsText(endpoint)</p>
+                            <p class="small muted">
+                                @T["integration.delivery_counts", item.Pending, item.Failed]
+                                @if (item.LastDeliveredUtc is { } last)
+                                {
+                                    <text> · @T["integration.last_delivered", Display.When(Clock, last)]</text>
+                                }
+                            </p>
+                            <div class="row">
+                                <button type="button" class="btn btn-secondary btn-sm" @onclick="() => Edit(endpoint)">@T["app.edit"]</button>
+                                <button type="button" class="btn btn-secondary btn-sm" @onclick="() => ShowLogAsync(endpoint)">@T["integration.log"]</button>
+                                <button type="button" class="btn btn-secondary btn-sm" disabled="@(!endpoint.IsEnabled)" @onclick="() => TestAsync(endpoint)">@T["integration.send_test"]</button>
+                                <button type="button" class="btn btn-secondary btn-sm" @onclick="() => RotateAsync(endpoint)">@T["integration.new_secret"]</button>
+                                <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(endpoint)">@T["app.delete"]</button>
+                            </div>
+                            @if (confirmDelete == endpoint.Id)
+                            {
+                                <div class="alert alert-warn" role="alert">
+                                    <div class="stack-sm">
+                                        <p>@T["integration.delete_confirm"]</p>
+                                        <div class="row">
+                                            <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(endpoint)">@T["app.delete"]</button>
+                                            <button type="button" class="btn btn-secondary btn-sm" @onclick="() => confirmDelete = null">@T["app.cancel"]</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            <form class="card-body stack-sm" @onsubmit="SaveEndpointAsync">
+                <h3>@(editing is null ? T["integration.new_webhook"] : T["integration.edit_webhook"])</h3>
+                <div class="field">
+                    <label for="w-url">@T["integration.url"]</label>
+                    <input id="w-url" class="input" type="url" maxlength="500" placeholder="https://" @bind="url" />
+                    <span class="hint">@T["integration.url_hint"]</span>
+                </div>
+                <div class="field">
+                    <label for="w-description">@T["integration.description"]</label>
+                    <input id="w-description" class="input" maxlength="200" @bind="description" />
+                </div>
+                <fieldset>
+                    <legend>@T["integration.events"]</legend>
+                    <div class="chips">
+                        @foreach (var type in EventTypes.All)
+                        {
+                            <label class="chip">
+                                <input type="checkbox" checked="@chosen.Contains(type)" @onchange="e => Toggle(type, e.Value is true)" />
+                                @EventName(type)
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+                @if (editing is not null)
+                {
+                    <label class="check"><input type="checkbox" @bind="enabled" /> @T["integration.enabled"]</label>
+                }
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">@(editing is null ? T["integration.add_webhook"] : T["app.save"])</button>
+                    @if (editing is not null)
+                    {
+                        <button type="button" class="btn btn-secondary" @onclick="ClearForm">@T["app.cancel"]</button>
+                    }
+                </div>
+            </form>
+        </section>
+
+        @if (logOf is not null)
+        {
+            <section class="card" aria-labelledby="log-title">
+                <div class="card-head">
+                    <h2 id="log-title">@T["integration.log_of", logOf.Url]</h2>
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => ShowLogAsync(logOf)">@T["integration.refresh"]</button>
+                </div>
+                @if (deliveries.Count == 0)
+                {
+                    <p class="card-body muted">@T["integration.log_none"]</p>
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table table-compact">
+                            <thead>
+                                <tr>
+                                    <th scope="col">@T["integration.time"]</th>
+                                    <th scope="col">@T["integration.event"]</th>
+                                    <th scope="col">webhook-id</th>
+                                    <th scope="col">@T["admin.status"]</th>
+                                    <th scope="col">@T["integration.attempts"]</th>
+                                    <th scope="col">@T["integration.answer"]</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var d in deliveries)
+                                {
+                                    <tr>
+                                        <td class="nowrap small">@Display.When(Clock, d.CreatedUtc)</td>
+                                        <td class="small">@EventName(d.EventType)</td>
+                                        <td class="code">@d.EventId</td>
+                                        <td><span class="badge @DeliveryClass(d.Status)">@T["integration.delivery_" + d.Status.ToString().ToLowerInvariant()]</span></td>
+                                        <td>@d.Attempts</td>
+                                        <td class="small">@(d.LastStatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "–") @d.LastError</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+
+    <aside class="stack">
+        <section class="card card-body stack-sm">
+            <h2>@T["integration.api"]</h2>
+            <p class="small">@T["integration.api_hint"]</p>
+            <p class="small"><a href="/api/v1/openapi.json">/api/v1/openapi.json</a></p>
+        </section>
+        <section class="card card-body stack-sm">
+            <h2>@T["integration.signing"]</h2>
+            <p class="small muted">@T["integration.signing_hint"]</p>
+        </section>
+    </aside>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private ZoneClock Clock => SettingsService.Clock;
+    private List<ApiKey> keys = [];
+    private List<EndpointSummary> endpoints = [];
+    private List<WebhookDelivery> deliveries = [];
+    private WebhookEndpoint? logOf;
+    private string? error;
+    private string? shownSecret;
+    private string shownSecretTitle = "";
+    private string keyName = "";
+    private bool keyWrite;
+    private WebhookEndpoint? editing;
+    private string url = "";
+    private string description = "";
+    private bool enabled = true;
+    private HashSet<string> chosen = [.. EventTypes.All];
+    private int? confirmDelete;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        keys = await Service.KeysAsync();
+        endpoints = await Service.EndpointsAsync();
+    }
+
+    private async Task<Actor> ActorAsync() => (await AuthState).User.Actor();
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        error = null;
+        try
+        {
+            await action();
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+        await LoadAsync();
+    }
+
+    private Task CreateKeyAsync() => RunAsync(async () =>
+    {
+        var (key, secret) = await Service.CreateKeyAsync(await ActorAsync(), keyName, keyWrite ? ApiScopes.Read | ApiScopes.Write : ApiScopes.Read);
+        (shownSecret, shownSecretTitle, keyName) = (secret, T["integration.key_created", key.Name], "");
+    });
+
+    private Task RevokeAsync(ApiKey key) => RunAsync(async () => await Service.RevokeKeyAsync(await ActorAsync(), key.Id));
+
+    private Task SaveEndpointAsync() => RunAsync(async () =>
+    {
+        if (editing is null)
+        {
+            var (_, secret) = await Service.CreateEndpointAsync(await ActorAsync(), url, description, chosen);
+            (shownSecret, shownSecretTitle) = (secret, T["integration.webhook_created"]);
+        }
+        else
+        {
+            await Service.UpdateEndpointAsync(await ActorAsync(), editing.Id, url, description, chosen, enabled);
+        }
+        ClearForm();
+    });
+
+    private Task TestAsync(WebhookEndpoint endpoint) => RunAsync(async () =>
+    {
+        await Service.SendTestAsync(await ActorAsync(), endpoint.Id);
+        await ShowLogAsync(endpoint);
+    });
+
+    private Task RotateAsync(WebhookEndpoint endpoint) => RunAsync(async () =>
+    {
+        var secret = await Service.RotateSecretAsync(await ActorAsync(), endpoint.Id);
+        (shownSecret, shownSecretTitle) = (secret, T["integration.secret_rotated"]);
+    });
+
+    private Task DeleteAsync(WebhookEndpoint endpoint)
+    {
+        if (confirmDelete != endpoint.Id)
+        {
+            confirmDelete = endpoint.Id;
+            return Task.CompletedTask;
+        }
+        return RunAsync(async () =>
+        {
+            await Service.DeleteEndpointAsync(await ActorAsync(), endpoint.Id);
+            confirmDelete = null;
+            if (logOf?.Id == endpoint.Id)
+            {
+                logOf = null;
+            }
+        });
+    }
+
+    private async Task ShowLogAsync(WebhookEndpoint endpoint)
+    {
+        logOf = endpoint;
+        deliveries = await Service.DeliveriesAsync(endpoint.Id);
+    }
+
+    private void Edit(WebhookEndpoint endpoint)
+    {
+        editing = endpoint;
+        url = endpoint.Url;
+        description = endpoint.Description ?? "";
+        enabled = endpoint.IsEnabled;
+        chosen = endpoint.EventTypes == "*" ? [.. EventTypes.All] : [.. endpoint.EventTypes.Split(',', StringSplitOptions.TrimEntries)];
+    }
+
+    private void ClearForm()
+    {
+        editing = null;
+        url = "";
+        description = "";
+        enabled = true;
+        chosen = [.. EventTypes.All];
+    }
+
+    private void Toggle(string type, bool on)
+    {
+        if (on)
+        {
+            chosen.Add(type);
+        }
+        else
+        {
+            chosen.Remove(type);
+        }
+    }
+
+    private string EventsText(WebhookEndpoint endpoint) =>
+        endpoint.EventTypes == "*" ? T["integration.events_all"] : string.Join(", ", endpoint.EventTypes.Split(',').Select(EventName));
+
+    private string EventName(string type) => T["integration.event_" + type[EventTypes.Prefix.Length..].Replace(".v1", "", StringComparison.Ordinal).Replace('.', '_')];
+
+    private static string DeliveryClass(DeliveryStatus status) => status switch
+    {
+        DeliveryStatus.Delivered => "badge-ok",
+        DeliveryStatus.Failed => "badge-busy",
+        DeliveryStatus.Pending => "badge-warn",
+        _ => "",
+    };
+}
