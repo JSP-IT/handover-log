@@ -251,7 +251,7 @@
   "followups.unassigned": "Team, unassigned",
   "handover.acknowledged": "Acknowledged",
   "handover.acknowledged_by": "Acknowledged by {0}, {1}.",
-  "handover.amendments_count": "{0} amendments",
+  "handover.amendments_count": "Amendments: {0}",
   "handover.author": "Written by",
   "handover.basics": "Basics",
   "handover.delete_draft": "Delete draft",

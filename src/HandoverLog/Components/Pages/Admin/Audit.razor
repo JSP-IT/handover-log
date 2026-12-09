@@ -65,7 +65,7 @@
                             @T["audit." + entry.Action]
                             @if (entry.HandoverId is { } handoverId)
                             {
-                                <a class="small" href="/handovers/@handoverId">#@handoverId</a>
+                                @(" ")<a class="small" href="/handovers/@handoverId">#@handoverId</a>
                             }
                         </td>
                         <td class="small">@entry.Target @entry.Detail</td>

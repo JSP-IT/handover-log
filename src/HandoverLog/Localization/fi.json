@@ -251,7 +251,7 @@
   "followups.unassigned": "Tiimin, ei vastuuhenkilöä",
   "handover.acknowledged": "Kuitattu",
   "handover.acknowledged_by": "Kuitannut {0}, {1}.",
-  "handover.amendments_count": "{0} korjausta",
+  "handover.amendments_count": "Korjauksia: {0}",
   "handover.author": "Kirjoittaja",
   "handover.basics": "Perustiedot",
   "handover.delete_draft": "Poista luonnos",

@@ -226,12 +226,12 @@ main { max-width: 90rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
 .btn-sm { padding: 0.3rem 0.65rem; font-size: 0.8125rem; }
 .btn-block { width: 100%; }
 .segmented { display: inline-flex; border: 1px solid var(--line-2); border-radius: 0.6rem; overflow: hidden; background: var(--surface); }
-.segmented button, .segmented a { border: 0; background: none; padding: 0.45rem 0.85rem; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.segmented button, .segmented a { flex: 1 1 auto; border: 0; background: none; padding: 0.45rem 0.85rem; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .segmented > * + * { border-left: 1px solid var(--line-2) !important; }
 .segmented [aria-pressed="true"], .segmented [aria-current="page"] { background: var(--accent); color: var(--on-accent); }
 
 /* Forms */
-.field { display: grid; gap: 0.3rem; }
+.field { display: grid; gap: 0.3rem; align-content: start; }
 .field > label, .label { font-weight: 600; font-size: 0.875rem; color: var(--ink-2); }
 .hint { font-size: 0.8125rem; color: var(--ink-3); }
 .input, select.input, textarea.input {
