@@ -23,4 +23,10 @@ internal static partial class Log
 
     [LoggerMessage(7, LogLevel.Warning, "Webhook dispatcher failed")]
     public static partial void WebhookDispatcherFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(8, LogLevel.Information, "Imported the suite export {ExportId}: {Matched} people matched, {Created} created")]
+    public static partial void DataImported(ILogger logger, string exportId, int matched, int created);
+
+    [LoggerMessage(9, LogLevel.Information, "Webhook endpoint {EndpointId} answered 410 Gone and was turned off")]
+    public static partial void WebhookGone(ILogger logger, int endpointId);
 }

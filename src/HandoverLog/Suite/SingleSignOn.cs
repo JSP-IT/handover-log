@@ -131,6 +131,11 @@ public static partial class SingleSignOn
             return Results.Empty;
         }).AllowAnonymous();
 
+        app.MapSuiteSummary();
+        app.MapSuiteFeed();
+        app.MapSuiteAgenda();
+        app.MapSuiteDemo();
+        app.MapSuiteExport();
     }
 
     /// <summary>

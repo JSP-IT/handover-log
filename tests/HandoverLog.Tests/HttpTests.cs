@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using HandoverLog.Data;
+using HandoverLog.Suite;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -30,6 +33,12 @@ public class AppFactory : WebApplicationFactory<Program>
     /// <summary>Test services in place of real ones, such as a webhook receiver.</summary>
     public Action<IServiceCollection>? TestServices { get; init; }
 
+    /// <summary>A fake single sign-on provider that answers the app's back-channel requests in memory.</summary>
+    public FakeOidcProvider? Provider { get; init; }
+
+    /// <summary>Add the sample data at the start (the default), or start with an empty database.</summary>
+    public bool SampleData { get; init; } = true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
@@ -37,7 +46,7 @@ public class AppFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
-        builder.UseSetting("Seed:SampleData", "true");
+        builder.UseSetting("Seed:SampleData", SampleData ? "true" : "false");
         builder.UseSetting("App:DefaultLanguage", "en");
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Security:SignInAttemptsPerMinute", SignInAttemptsPerMinute.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -47,6 +56,11 @@ public class AppFactory : WebApplicationFactory<Program>
         }
         builder.ConfigureTestServices(services =>
         {
+            if (Provider is { } provider)
+            {
+                services.Configure<OpenIdConnectOptions>(SingleSignOn.Scheme, o => o.BackchannelHttpHandler = provider);
+                services.Configure<JwtBearerOptions>(SingleSignOn.BearerScheme, o => o.BackchannelHttpHandler = provider);
+            }
             TestServices?.Invoke(services);
         });
     }

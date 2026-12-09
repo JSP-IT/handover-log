@@ -1,5 +1,7 @@
+using System.Globalization;
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
+using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Data;
 
@@ -47,11 +49,24 @@ internal static class ExampleData
         var users = People.ToDictionary(p => p.Key, person);
         var supervisor = users[Supervisor.Key];
 
+        // Team and template names are unique: a name that the organisation already uses gets a suffix.
+        var teamNames = (await db.Teams.Select(t => t.Name).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var templateNames = (await db.Templates.Select(t => t.Name).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        string Unique(HashSet<string> names, string name)
+        {
+            var candidate = name;
+            for (var n = 1; !names.Add(candidate); n++)
+            {
+                candidate = n == 1 ? $"{name} ({T("esimerkki", "example")})" : $"{name} ({T("esimerkki", "example")} {n.ToString(CultureInfo.InvariantCulture)})";
+            }
+            return candidate;
+        }
+
         Team NewTeam(string finnish, string english, string descriptionFi, string descriptionEn, ExamplePerson[] members, params (string Fi, string En)[] areas)
         {
             var team = new Team
             {
-                Name = T(finnish, english),
+                Name = Unique(teamNames, T(finnish, english)),
                 Description = T(descriptionFi, descriptionEn),
                 CreatedUtc = now.AddDays(-30),
                 IsDemo = isDemo,
@@ -75,7 +90,7 @@ internal static class ExampleData
 
         var standard = new HandoverTemplate
         {
-            Name = T("Vuoronvaihto", "Shift handover"),
+            Name = Unique(templateNames, T("Vuoronvaihto", "Shift handover")),
             Description = T("Yleinen pohja kaikille tiimeille.", "General template for every team."),
             CreatedUtc = now.AddDays(-30),
             IsDemo = isDemo,
@@ -91,7 +106,7 @@ internal static class ExampleData
         };
         var warehouseTemplate = new HandoverTemplate
         {
-            Name = T("Varaston vuoronvaihto", "Warehouse shift handover"),
+            Name = Unique(templateNames, T("Varaston vuoronvaihto", "Warehouse shift handover")),
             Description = T("Kylmäketjun tarkistukset mukana.", "Includes the cold chain checks."),
             Team = warehouse,
             CreatedUtc = now.AddDays(-30),
