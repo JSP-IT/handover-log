@@ -1,0 +1,199 @@
+# Handover Log integration API and webhooks
+
+Handover Log has two kinds of machine interfaces:
+
+- the **versioned integration API** under `/api/v1`, for checklist apps, business calendars and other systems, with
+  optional **webhook events**; this page describes them, and the OpenAPI 3.1 document
+  ([`openapi.json`](openapi.json), served at `/api/v1/openapi.json`) is their exact reference;
+- the **JSP-IT Business Suite endpoints** under `/api/suite`, which exist only with single sign-on (see the end of
+  this page).
+
+Both follow the JSP-IT interoperability conventions. Nothing in this page needs another JSP-IT app: any system that
+speaks HTTPS and JSON can use the API.
+
+## Authentication
+
+Every request except `GET /api/v1/openapi.json` needs `Authorization: Bearer <token>`, where the token is one of:
+
+- **An API key.** An administrator creates it on *Administration → Integrations*, with read access or read and write
+  access. The key (`hlk_…`) is shown once; the app stores only its SHA-256 hash. A key sees every team, and what it
+  creates is recorded in the audit trail as "API key: *name*". Revoking a key takes effect at once.
+- **A person's access token**, when single sign-on is configured (`OIDC_ISSUER`): a signed token of the identity
+  provider whose audience contains the app's client id. The person has exactly their own permissions: an employee
+  sees only the teams they belong to.
+
+Without a valid token the answer is `401` with `WWW-Authenticate: Bearer`. A read-only key that tries to change
+something gets `403 insufficient_scope`.
+
+## Conventions
+
+- JSON in UTF-8 with camelCase field names. Unknown request fields are ignored; clients must ignore unknown response
+  fields too, because new ones can be added within `v1`.
+- Ids are UUIDs that never change. The `url` fields point to the app's pages for people and need `PUBLIC_URL`.
+- Timestamps are RFC 3339 in UTC (`2027-03-22T04:00:00Z`); days are `YYYY-MM-DD`.
+- Lists are `{"items": [...], "nextCursor": "..."}`. Pass `nextCursor` back as `cursor`; it is `null` on the last
+  page. `limit` is 1 to 100 (50 by default). The order is stable, so paging never skips or repeats an item.
+- Errors are `{"error": "<code>", "message": "<text>", "detail": "<optional>"}`. The code is stable and never
+  translated; the message follows `Accept-Language` (`fi` or `en`).
+- Every answer has `Cache-Control: no-store`.
+- **No personal data.** The representations carry no names, email addresses or free-text notes of people: who
+  wrote, acknowledged or completed something is not included, only whether and when. Handover content (titles,
+  sections, activities) is included, so write it as the team's working notes, not as notes about people.
+
+## Endpoints
+
+| Method and path | Access | What it does |
+| --- | --- | --- |
+| `GET /api/v1/openapi.json` | none | The OpenAPI 3.1 document |
+| `GET /api/v1/teams` | read | Teams with their time zones and work areas |
+| `GET /api/v1/templates` | read | Active handover templates and their sections |
+| `GET /api/v1/handovers` | read | Handovers, latest shift end first; filters `team`, `status`, `from`, `to`, `q` |
+| `GET /api/v1/handovers/{id}` | read | One handover with its sections, activities, follow-ups and amendments |
+| `POST /api/v1/handovers` | write | Creates and submits a handover, for example from a completed checklist run |
+| `GET /api/v1/follow-ups` | read | Follow-ups, open ones by default; filters `team`, `status`, `dueBy` |
+| `POST /api/v1/follow-ups/{id}/complete` | write | Marks a follow-up done, with an optional note |
+| `GET /api/v1/calendar` | read | Shifts and follow-up due days of up to 92 days, for business calendars |
+
+### A checklist app hands over a completed run
+
+```bash
+curl -X POST https://handovers.example.com/api/v1/handovers \
+  -H "Authorization: Bearer $HANDOVER_LOG_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: checklists:run:7" \
+  -d '{
+        "team": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11",
+        "title": "Closing round",
+        "shiftStart": "2027-03-22T14:00:00Z",
+        "shiftEnd": "2027-03-22T22:00:00Z",
+        "priority": "high",
+        "sections": [
+          { "title": "Closing round", "kind": "checklist",
+            "items": [ { "label": "Doors locked", "checked": true }, { "label": "Alarm armed", "checked": false } ] }
+        ],
+        "followUps": [ { "title": "Arm the alarm", "dueDate": "2027-03-23", "priority": "high" } ],
+        "source": { "app": "business-checklists", "title": "Checklists", "url": "https://checklists.example.com/runs/7" }
+      }'
+```
+
+The answer is `201 Created` with a `Location` header and the handover. It is submitted at once, so the next shift
+sees it and acknowledges it in the app like any other; once acknowledged it cannot be changed, only amended.
+With an API key the handover has no author: `source.title` (or the key's name) is shown instead. Follow-ups created
+through the API belong to the whole team (no assignee). The shift may not start more than a day from now, and lasts at most 31 days.
+
+### A business calendar reads a month
+
+```bash
+curl -H "Authorization: Bearer $HANDOVER_LOG_KEY" \
+  "https://handovers.example.com/api/v1/calendar?from=2027-03-01&to=2027-03-31&tz=Europe/Helsinki"
+```
+
+Items of kind `shift` have `start` and `end`; items of kind `followup_due` have a `date`. Their `id`
+(`handover:<uuid>` or `followup:<uuid>`) is stable, so a calendar can update its copy instead of duplicating it.
+
+## Idempotent writes
+
+The two `POST` endpoints accept an `Idempotency-Key` header (`^[A-Za-z0-9_.:-]{1,80}$`), scoped to the caller and
+the endpoint and kept for 24 hours:
+
+- the same key with the same body answers what the first request answered (a `201` becomes `200`, with the header
+  `Idempotent-Replayed: true`), without doing the work again;
+- the same key with another body answers `422 idempotency_key_reused`;
+- a key whose first request is still running answers `409 idempotency_key_in_use`.
+
+Derive the key from the source record (such as `checklists:run:<run id>`) so that a retry after a restart is still
+safe. Completing a follow-up that is already done answers `200` without a key too.
+
+## Error codes
+
+| Status | Codes |
+| --- | --- |
+| 400 | `validation`, `invalid_json`, `idempotency_key_invalid`, and the rules of handovers such as `team`, `title`, `shift`, `shift_future`, `work_area` |
+| 401 | `unauthorized`, `invalid_token` |
+| 403 | `insufficient_scope`, `forbidden` (also a person without access to the app) |
+| 404 | `not_found` (also for what the caller may not see) |
+| 409 | `conflict`, `followup_closed`, `idempotency_key_in_use` |
+| 413 | `too_large` (bodies over 1 MB) |
+| 422 | `idempotency_key_reused` |
+| 503 | `unavailable` (the identity provider cannot be reached to check a token) |
+
+## Webhook events
+
+Webhooks are **off by default**. An administrator adds an endpoint on *Administration → Integrations* and chooses
+its events; only then does anything leave the app. Each event is a
+[CloudEvents 1.0](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md) event in JSON structured mode,
+`POST`ed with `Content-Type: application/cloudevents+json`.
+
+| Type | Subject | When |
+| --- | --- | --- |
+| `fi.jsp-it.handover-log.handover.submitted.v1` | handover id | A handover is submitted, in the app or through the API |
+| `fi.jsp-it.handover-log.handover.acknowledged.v1` | handover id | The receiving shift acknowledges it |
+| `fi.jsp-it.handover-log.handover.amended.v1` | amendment id | The author amends an acknowledged handover |
+| `fi.jsp-it.handover-log.followup.assigned.v1` | follow-up id | A follow-up is given to a person |
+| `fi.jsp-it.handover-log.followup.completed.v1` | follow-up id | A follow-up is marked done |
+| `fi.jsp-it.handover-log.webhook.test.v1` | endpoint id | An administrator presses *Send a test event* |
+
+`source` is `urn:jsp-it:handover-log:<installation id>`. `data` holds `handover` (the handover without its
+content), `followUp` and `amendment` (or `null`), as described by the JSON Schemas (2020-12) in
+[`events/`](events/). Like the API, events name no people. To get the content, read the handover through the API.
+
+### Delivery
+
+Deliveries follow [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md):
+
+- headers `webhook-id` (the event id, the same on every retry), `webhook-timestamp` (seconds since the Unix epoch)
+  and `webhook-signature`: `v1,` followed by the base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>`,
+  with the endpoint's secret. The secret is shown once, as `whsec_` followed by the base64 of 32 random bytes; the
+  key is those bytes. *New secret* replaces it at once.
+- HTTPS only, 10 seconds per attempt, redirects are not followed. Addresses in private, loopback and link-local
+  networks are refused (also when a host name resolves to them), unless `Webhooks__AllowPrivateNetworks=true`
+  allows private networks for an endpoint inside your own network.
+- A `2xx` answer is a delivery. A `5xx` answer, a timeout or a connection failure is retried after about 5 s,
+  1 min, 5 min, 30 min, 2 h, 6 h and 15 h (each ±20 %), so for about a day; then the delivery has failed. Other
+  answers are not retried. `410 Gone` turns the endpoint off and cancels what was waiting for it.
+- Events are delivered at least once and in no guaranteed order. Deduplicate on `webhook-id`; compare `time` or read
+  the current state when order matters.
+- The delivery log on the Integrations page shows every delivery of the last 30 days: time, event type, status,
+  attempts and the last answer, never the secret.
+
+### Verifying a delivery
+
+```js
+import crypto from "node:crypto";
+
+// secret: the "whsec_..." value shown when the endpoint was created.
+function verify(secret, headers, rawBody) {
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const id = headers["webhook-id"], timestamp = headers["webhook-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // older than 5 minutes
+  const expected = crypto.createHmac("sha256", key).update(`${id}.${timestamp}.${rawBody}`).digest("base64");
+  return headers["webhook-signature"].split(" ").some((s) => {
+    const [version, signature] = s.split(",");
+    return version === "v1" && signature.length === expected.length
+      && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  });
+}
+```
+
+Answer `2xx` quickly and do the work afterwards.
+
+## JSP-IT Business Suite endpoints
+
+With single sign-on configured, the app also implements integration contract 1 of the JSP-IT Business Suite: a
+dashboard summary, an activity feed, an agenda, demo data and a whole-installation export and import. They accept
+only a person's access token (not API keys), and answer `404` when single sign-on is off.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/suite/summary` | Handovers to acknowledge, the person's open follow-ups, overdue follow-ups and drafts |
+| `GET /api/suite/feed` | The person's day: follow-ups due, handovers submitted for them to acknowledge, their own handovers acknowledged, and amendments to handovers they acknowledged |
+| `GET /api/suite/agenda` | The person's open follow-ups by their due day, over a range of up to 92 days |
+| `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it |
+| `GET /api/suite/export` | All the organisation's data as one versioned JSON document (administrators) |
+| `GET`, `POST /api/suite/import` | Whether an import is possible; import an export into an empty installation (administrators) |
+
+## Versioning
+
+`/api/v1` changes only compatibly: new endpoints, new optional request fields and new response fields. An
+incompatible change would be `/api/v2`, served next to `v1` for a transition period. Event types carry their own
+version (`.v1`); an incompatible change to an event's `data` is a new type sent next to the old one.

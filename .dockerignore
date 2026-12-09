@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+docs/
+!docs/openapi.json
+tests/
+scripts/
+node_modules/
+*.md
+!README.md

@@ -1,0 +1,151 @@
+@page "/follow-ups"
+@attribute [Authorize]
+@inject HandoverService Handovers
+@inject NavigationManager Navigation
+
+<PageTitle>@T["followups.title"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["followups.title"]</h1>
+        <p>@T["followups.subtitle"]</p>
+    </div>
+    <a class="btn btn-secondary" href="@CsvUrl" download data-enhance-nav="false">@T["report.csv"]</a>
+</div>
+
+<div class="card card-body filters mb-1">
+    <div class="field">
+        <span class="label" id="scope-label">@T["followups.show"]</span>
+        <div class="segmented" role="group" aria-labelledby="scope-label">
+            <button type="button" aria-pressed="@(scope == "mine" ? "true" : "false")" @onclick='() => SetScopeAsync("mine")'>@T["followups.mine"]</button>
+            <button type="button" aria-pressed="@(scope == "unassigned" ? "true" : "false")" @onclick='() => SetScopeAsync("unassigned")'>@T["followups.unassigned"]</button>
+            <button type="button" aria-pressed="@(scope == "all" ? "true" : "false")" @onclick='() => SetScopeAsync("all")'>@T["followups.all"]</button>
+        </div>
+    </div>
+    <div class="field">
+        <label for="status">@T["history.status"]</label>
+        <select id="status" class="input" value="@(status?.ToString() ?? "")" @onchange="StatusChangedAsync">
+            @foreach (var s in Enum.GetValues<FollowUpStatus>())
+            {
+                <option value="@s">@Display.FollowUpStatus(T, s)</option>
+            }
+            <option value="">@T["history.all"]</option>
+        </select>
+    </div>
+    <div class="field">
+        <label for="team">@T["handover.team"]</label>
+        <select id="team" class="input" value="@teamId" @onchange="TeamChangedAsync">
+            <option value="">@T["history.all"]</option>
+            @foreach (var team in teams)
+            {
+                <option value="@team.Id">@team.Name</option>
+            }
+        </select>
+    </div>
+    <form class="field" role="search" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+        <label for="q">@T["history.search"]</label>
+        <input id="q" type="search" class="input" @bind="text" />
+    </form>
+</div>
+
+@if (message is not null)
+{
+    <div class="alert alert-error mb-1" role="alert">@message</div>
+}
+
+@if (items is null)
+{
+    <p class="muted">@T["app.loading"]</p>
+}
+else
+{
+    <section class="card" aria-live="polite">
+        <div class="card-head"><h2>@T["followups.count", items.Count]</h2></div>
+        @if (items.Count == 0)
+        {
+            <p class="card-body muted">@T["followups.none"]</p>
+        }
+        else
+        {
+            <ul class="card-list">
+                @foreach (var followUp in items)
+                {
+                    <li><FollowUpItem FollowUp="followUp" OnComplete="CompleteAsync" /></li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private Actor actor = default!;
+    private List<Team> teams = [];
+    private List<FollowUp>? items;
+    private string scope = "mine";
+    private FollowUpStatus? status = FollowUpStatus.Open;
+    private int? teamId;
+    private string? text;
+    private string? message;
+
+    private FollowUpQuery Query => new()
+    {
+        AssigneeId = scope == "mine" ? actor.UserId : null,
+        Unassigned = scope == "unassigned",
+        Status = status,
+        TeamId = teamId,
+        Text = text,
+        Max = 500,
+    };
+
+    private string CsvUrl => "/reports/follow-ups.csv" + Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("", new Dictionary<string, string?>
+    {
+        ["scope"] = scope,
+        ["status"] = status?.ToString().ToLowerInvariant() ?? "all",
+        ["team"] = teamId?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["q"] = text,
+    }.Where(p => p.Value is not null));
+
+    protected override async Task OnInitializedAsync()
+    {
+        actor = (await AuthState).User.Actor();
+        teams = await Handovers.VisibleTeamsAsync(actor);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => items = await Handovers.FollowUpsAsync(actor, Query);
+
+    private async Task SetScopeAsync(string value)
+    {
+        scope = value;
+        await LoadAsync();
+    }
+
+    private async Task StatusChangedAsync(ChangeEventArgs e)
+    {
+        status = Enum.TryParse<FollowUpStatus>(e.Value?.ToString(), out var s) ? s : null;
+        await LoadAsync();
+    }
+
+    private async Task TeamChangedAsync(ChangeEventArgs e)
+    {
+        teamId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await LoadAsync();
+    }
+
+    private async Task CompleteAsync(FollowUp followUp)
+    {
+        try
+        {
+            await Handovers.CompleteFollowUpAsync(actor, followUp.Id, null);
+            message = null;
+        }
+        catch (HandoverException e)
+        {
+            message = Display.Error(T, e);
+        }
+        await LoadAsync();
+    }
+}

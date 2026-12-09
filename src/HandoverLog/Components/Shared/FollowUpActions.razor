@@ -1,0 +1,109 @@
+@* The actions on a follow-up of a submitted handover: complete or cancel with a note, reopen, or reassign. *@
+@inject HandoverService Handovers
+
+<div class="fu-actions no-print">
+    @if (FollowUp.Status == FollowUpStatus.Open)
+    {
+        @if (mode == Mode.None)
+        {
+            <button type="button" class="btn btn-secondary btn-sm" @onclick="() => mode = Mode.Complete">✓ @T["followup.complete"]</button>
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="StartReassign">@T["followup.reassign"]</button>
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => mode = Mode.Cancel">@T["followup.cancel"]</button>
+        }
+        else if (mode == Mode.Reassign)
+        {
+            <div class="row">
+                <select class="input input-sm" aria-label="@T["followup.assignee"]" @bind="assigneeId">
+                    <option value="">@T["followup.unassigned"]</option>
+                    @foreach (var person in Assignees)
+                    {
+                        <option value="@person.Id">@person.Name</option>
+                    }
+                </select>
+                <input type="date" class="input input-sm" aria-label="@T["followup.due"]" @bind="dueDate" />
+                <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="ReassignAsync">@T["app.save"]</button>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => mode = Mode.None">@T["app.cancel"]</button>
+            </div>
+        }
+        else
+        {
+            <div class="row">
+                <input class="input input-sm grow" aria-label="@T["followup.note"]" placeholder="@T["followup.note"]" @bind="note" maxlength="1000" />
+                <button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="CloseAsync">
+                    @(mode == Mode.Complete ? T["followup.mark_done"] : T["followup.mark_cancelled"])
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => mode = Mode.None">@T["app.cancel"]</button>
+            </div>
+        }
+    }
+    else
+    {
+        <button type="button" class="btn btn-ghost btn-sm" disabled="@busy" @onclick="ReopenAsync">@T["followup.reopen"]</button>
+    }
+</div>
+
+@code {
+    private enum Mode
+    {
+        None,
+        Complete,
+        Cancel,
+        Reassign,
+    }
+
+    [Parameter, EditorRequired]
+    public FollowUp FollowUp { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<User> Assignees { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<string> OnError { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private Mode mode;
+    private string? note;
+    private int? assigneeId;
+    private DateOnly? dueDate;
+    private bool busy;
+
+    private void StartReassign()
+    {
+        assigneeId = FollowUp.AssigneeId;
+        dueDate = FollowUp.DueDate;
+        mode = Mode.Reassign;
+    }
+
+    private async Task RunAsync(Func<Actor, Task> action)
+    {
+        busy = true;
+        try
+        {
+            await action((await AuthState).User.Actor());
+            mode = Mode.None;
+            note = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (HandoverException e)
+        {
+            await OnError.InvokeAsync(Display.Error(T, e));
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task CloseAsync() => RunAsync(actor => mode == Mode.Complete
+        ? Handovers.CompleteFollowUpAsync(actor, FollowUp.Id, note)
+        : Handovers.CancelFollowUpAsync(actor, FollowUp.Id, note));
+
+    private Task ReopenAsync() => RunAsync(actor => Handovers.ReopenFollowUpAsync(actor, FollowUp.Id));
+
+    private Task ReassignAsync() => RunAsync(actor => Handovers.ReassignFollowUpAsync(actor, FollowUp.Id, assigneeId, dueDate));
+}

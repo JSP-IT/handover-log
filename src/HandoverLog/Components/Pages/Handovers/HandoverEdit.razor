@@ -1,0 +1,474 @@
+@page "/handovers/new"
+@page "/handovers/{Id:int}/edit"
+@attribute [Authorize]
+@inject HandoverService Handovers
+@inject SettingsService Settings
+@inject NavigationManager Navigation
+
+<PageTitle>@PageTitleText – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p><a href="@(Id is { } id ? $"/handovers/{id}" : "/")">← @T["app.back"]</a></p>
+        <h1>@PageTitleText</h1>
+        <p>@T["handover.form_subtitle"]</p>
+    </div>
+</div>
+
+@if (notFound)
+{
+    <div class="alert alert-error" role="alert">@T["error.not_found"]</div>
+}
+else if (form is null)
+{
+    <p class="muted">@T["app.loading"]</p>
+}
+else if (teams.Count == 0)
+{
+    <div class="alert alert-info" role="status">@T["handover.no_teams"]</div>
+}
+else
+{
+    <EditForm Model="form" OnSubmit="() => SaveAsync(submit: false)" class="stack" FormName="handover">
+        <section class="card card-body stack">
+            <h2>@T["handover.basics"]</h2>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="team">@T["handover.team"]</label>
+                    <select id="team" class="input" value="@form.TeamId" @onchange="TeamChangedAsync" disabled="@(status == HandoverStatus.Submitted)">
+                        @foreach (var team in teams)
+                        {
+                            <option value="@team.Id">@team.Name</option>
+                        }
+                    </select>
+                </div>
+                @if (CurrentTeam?.WorkAreas.Any(a => a.IsActive || a.Id == form.WorkAreaId) == true)
+                {
+                    <div class="field">
+                        <label for="area">@T["handover.work_area"]</label>
+                        <select id="area" class="input" @bind="form.WorkAreaId">
+                            <option value="">@T["handover.whole_team"]</option>
+                            @foreach (var area in CurrentTeam.WorkAreas.Where(a => a.IsActive || a.Id == form.WorkAreaId).OrderBy(a => a.Name))
+                            {
+                                <option value="@area.Id">@area.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                @if (Id is null && templates.Count > 0)
+                {
+                    <div class="field">
+                        <label for="template">@T["handover.template"]</label>
+                        <select id="template" class="input" value="@form.TemplateId" @onchange="TemplateChangedAsync">
+                            <option value="">@T["handover.no_template"]</option>
+                            @foreach (var template in templates)
+                            {
+                                <option value="@template.Id">@template.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+            </div>
+            <div class="field">
+                <label for="title">@T["handover.title"]</label>
+                <InputText id="title" class="input" @bind-Value="form.Title" maxlength="@Handover.TitleMaxLength" required />
+                <span class="hint">@T["handover.title_hint"]</span>
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="label">@T["handover.shift_label"]</label>
+                    <InputText id="label" class="input" @bind-Value="form.ShiftLabel" maxlength="@Handover.ShiftLabelMaxLength" placeholder="@T["handover.shift_label_placeholder"]" />
+                </div>
+                <div class="field">
+                    <label for="start">@T["handover.shift_start"]</label>
+                    <input id="start" type="datetime-local" class="input" @bind="startLocal" @bind:format="yyyy-MM-ddTHH:mm" required />
+                </div>
+                <div class="field">
+                    <label for="end">@T["handover.shift_end"]</label>
+                    <input id="end" type="datetime-local" class="input" @bind="endLocal" @bind:format="yyyy-MM-ddTHH:mm" required />
+                </div>
+                <div class="field">
+                    <label for="priority">@T["handover.priority"]</label>
+                    <InputSelect id="priority" class="input" @bind-Value="form.Priority">
+                        @foreach (var priority in Enum.GetValues<Priority>())
+                        {
+                            <option value="@priority">@Display.Priority(T, priority)</option>
+                        }
+                    </InputSelect>
+                </div>
+            </div>
+            <p class="hint">@T["handover.times_in", Clock.Zone.Id, Formats.Offset(Clock.Zone, Clock.UtcNow)]</p>
+            <div class="field">
+                <label for="recipient">@T["handover.recipient"]</label>
+                <select id="recipient" class="input" @bind="form.RecipientId">
+                    <option value="">@T["handover.recipient_team"]</option>
+                    @foreach (var member in members.Where(m => m.Id != actor.UserId))
+                    {
+                        <option value="@member.Id">@member.Name</option>
+                    }
+                </select>
+                <span class="hint">@T["handover.recipient_hint"]</span>
+            </div>
+            <div class="field">
+                <label for="summary">@T["handover.summary"]</label>
+                <InputTextArea id="summary" class="input" rows="4" @bind-Value="form.Summary" maxlength="@Handover.SummaryMaxLength" />
+                <span class="hint">@T["handover.summary_hint"]</span>
+            </div>
+        </section>
+
+        <section class="card card-body stack">
+            <div class="row-between">
+                <h2>@T["section.title"]</h2>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="AddSection">+ @T["section.add"]</button>
+            </div>
+            @if (form.Sections.Count == 0)
+            {
+                <p class="muted small">@T["section.none"]</p>
+            }
+            @for (var i = 0; i < form.Sections.Count; i++)
+            {
+                var section = form.Sections[i];
+                var index = i;
+                <fieldset class="section-edit">
+                    <div class="row-between">
+                        <legend class="section-legend">
+                            @section.Title
+                            @if (section.Required)
+                            {
+                                <span class="badge badge-warn">@T["section.required"]</span>
+                            }
+                        </legend>
+                        @if (!section.Required)
+                        {
+                            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.Sections.RemoveAt(index)">@T["app.remove"]</button>
+                        }
+                    </div>
+                    @if (section.Guidance is { Length: > 0 } guidance)
+                    {
+                        <p class="hint">@guidance</p>
+                    }
+                    @if (section.Kind == SectionKind.Notes)
+                    {
+                        @if (section.Title.Length == 0 || custom.Contains(section))
+                        {
+                            <input class="input" aria-label="@T["section.name"]" placeholder="@T["section.name"]" @bind="section.Title" maxlength="100" />
+                        }
+                        <textarea class="input" rows="3" aria-label="@section.Title" @bind="section.Text" maxlength="4000"></textarea>
+                    }
+                    else
+                    {
+                        <div class="checklist-edit">
+                            @foreach (var item in section.Items)
+                            {
+                                <label class="check"><input type="checkbox" @bind="item.Checked" /> <span>@item.Label</span></label>
+                            }
+                        </div>
+                    }
+                </fieldset>
+            }
+        </section>
+
+        <section class="card card-body stack">
+            <div class="row-between">
+                <div>
+                    <h2>@T["activity.title"]</h2>
+                    <p class="hint">@T["activity.hint"]</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.Activities.Add(new ActivityForm())">+ @T["activity.add"]</button>
+            </div>
+            @if (form.Activities.Count == 0)
+            {
+                <p class="muted small">@T["activity.none"]</p>
+            }
+            @for (var i = 0; i < form.Activities.Count; i++)
+            {
+                var activity = form.Activities[i];
+                var index = i;
+                <div class="row-edit">
+                    <label class="check" title="@T["activity.done"]">
+                        <input type="checkbox" @bind="activity.IsDone" />
+                        <span class="sr-only">@T["activity.done"]</span>
+                    </label>
+                    <input class="input grow" aria-label="@T["activity.text"]" placeholder="@T["activity.text"]" @bind="activity.Text" maxlength="300" />
+                    <input class="input grow" aria-label="@T["activity.note"]" placeholder="@T["activity.note"]" @bind="activity.Note" maxlength="1000" />
+                    <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.Activities.RemoveAt(index)">@T["app.remove"]</button>
+                </div>
+            }
+        </section>
+
+        <section class="card card-body stack">
+            <div class="row-between">
+                <div>
+                    <h2>@T["followup.title"]</h2>
+                    <p class="hint">@T["followup.hint"]</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.FollowUps.Add(new FollowUpForm())">+ @T["followup.add"]</button>
+            </div>
+            @if (form.FollowUps.Count == 0)
+            {
+                <p class="muted small">@T["followup.none"]</p>
+            }
+            @for (var i = 0; i < form.FollowUps.Count; i++)
+            {
+                var followUp = form.FollowUps[i];
+                var index = i;
+                var closed = followUp.Id is { } fid && closedFollowUps.Contains(fid);
+                <fieldset class="followup-edit" disabled="@closed">
+                    <legend class="sr-only">@T["followup.title"] @(index + 1)</legend>
+                    <div class="form-grid">
+                        <div class="field wide">
+                            <label for="fu-title-@index">@T["followup.what"]</label>
+                            <input id="fu-title-@index" class="input" @bind="followUp.Title" maxlength="@FollowUp.TitleMaxLength" />
+                        </div>
+                        <div class="field">
+                            <label for="fu-assignee-@index">@T["followup.assignee"]</label>
+                            <select id="fu-assignee-@index" class="input" @bind="followUp.AssigneeId">
+                                <option value="">@T["followup.unassigned"]</option>
+                                @foreach (var person in assignees)
+                                {
+                                    <option value="@person.Id">@person.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="fu-due-@index">@T["followup.due"]</label>
+                            <input id="fu-due-@index" type="date" class="input" @bind="followUp.DueDate" />
+                        </div>
+                        <div class="field">
+                            <label for="fu-priority-@index">@T["handover.priority"]</label>
+                            <select id="fu-priority-@index" class="input" @bind="followUp.Priority">
+                                @foreach (var priority in Enum.GetValues<Priority>())
+                                {
+                                    <option value="@priority">@Display.Priority(T, priority)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="fu-detail-@index">@T["followup.detail"]</label>
+                        <textarea id="fu-detail-@index" class="input" rows="2" @bind="followUp.Detail" maxlength="@FollowUp.DetailMaxLength"></textarea>
+                    </div>
+                    @if (closed)
+                    {
+                        <p class="hint">@T["followup.closed_hint"]</p>
+                    }
+                    else
+                    {
+                        <div><button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.FollowUps.RemoveAt(index)">@T["app.remove"]</button></div>
+                    }
+                </fieldset>
+            }
+        </section>
+
+        @if (message is not null)
+        {
+            <div class="alert alert-error" role="alert">@message</div>
+        }
+
+        <div class="form-actions sticky-actions">
+            @if (status == HandoverStatus.Submitted)
+            {
+                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="() => SaveAsync(submit: false)">@T["handover.save_changes"]</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" disabled="@busy" @onclick="() => SaveAsync(submit: true)">@T["handover.submit"]</button>
+                <button type="submit" class="btn btn-secondary" disabled="@busy">@T["handover.save_draft"]</button>
+            }
+            <a class="btn btn-ghost" href="@(Id is { } back ? $"/handovers/{back}" : "/")">@T["app.cancel"]</a>
+            @if (Id is not null && status == HandoverStatus.Draft)
+            {
+                <button type="button" class="btn btn-danger ml-auto" disabled="@busy" @onclick="DeleteAsync">@T["handover.delete_draft"]</button>
+            }
+        </div>
+        <p class="hint">@T["handover.submit_hint"]</p>
+    </EditForm>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "team")]
+    private int? TeamQuery { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private Actor actor = default!;
+    private HandoverForm? form;
+    private HandoverStatus status = HandoverStatus.Draft;
+    private int version;
+    private List<Team> teams = [];
+    private List<HandoverTemplate> templates = [];
+    private List<User> members = [];
+    private List<User> assignees = [];
+    private HashSet<int> closedFollowUps = [];
+    private readonly HashSet<SectionForm> custom = [];
+    private DateTime startLocal;
+    private DateTime endLocal;
+    private string? message;
+    private bool busy;
+    private bool notFound;
+
+    private Team? CurrentTeam => teams.FirstOrDefault(t => t.Id == form?.TeamId);
+
+    private ZoneClock Clock => Settings.ClockFor(CurrentTeam);
+
+    private string PageTitleText => Id is null ? T["handover.new"] : T["handover.edit"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        actor = (await AuthState).User.Actor();
+        teams = await Handovers.WritableTeamsAsync(actor);
+        if (Id is { } id)
+        {
+            var view = await Handovers.GetAsync(actor, id);
+            if (view is null || !view.CanEdit)
+            {
+                notFound = true;
+                return;
+            }
+            form = HandoverService.FormOf(view.Handover);
+            status = view.Handover.Status;
+            version = view.Handover.Version;
+            closedFollowUps = [.. view.Handover.FollowUps.Where(f => f.Status != FollowUpStatus.Open).Select(f => f.Id)];
+            if (!teams.Any(t => t.Id == view.Handover.TeamId))
+            {
+                teams.Add(view.Handover.Team);
+            }
+            await LoadTeamAsync();
+            SetLocalTimes();
+            return;
+        }
+        if (teams.Count == 0)
+        {
+            form = new HandoverForm();
+            return;
+        }
+        var teamId = teams.Any(t => t.Id == TeamQuery) ? TeamQuery!.Value : teams[0].Id;
+        await NewFormAsync(teamId, null);
+    }
+
+    private async Task NewFormAsync(int teamId, int? templateId)
+    {
+        templates = await Handovers.TemplatesAsync(teamId);
+        templateId ??= templates.OrderBy(t => t.TeamId is null).ThenBy(t => t.Name).FirstOrDefault()?.Id;
+        var previous = form;
+        form = await Handovers.NewFormAsync(teamId, templateId);
+        if (previous is not null)
+        {
+            // Keep what was already written when the team or template changes.
+            form.Title = previous.Title;
+            form.ShiftLabel = previous.ShiftLabel;
+            form.Priority = previous.Priority;
+            form.Summary = previous.Summary;
+            form.Activities = previous.Activities;
+            form.FollowUps = previous.FollowUps;
+            form.ShiftStartUtc = previous.ShiftStartUtc;
+            form.ShiftEndUtc = previous.ShiftEndUtc;
+        }
+        await LoadTeamAsync();
+        SetLocalTimes();
+    }
+
+    private async Task LoadTeamAsync()
+    {
+        members = await Handovers.MembersAsync(form!.TeamId);
+        assignees = await Handovers.AssigneesAsync(form.TeamId);
+        if (form.RecipientId is { } recipient && members.All(m => m.Id != recipient))
+        {
+            form.RecipientId = null;
+        }
+    }
+
+    private void SetLocalTimes()
+    {
+        startLocal = Clock.ToLocal(form!.ShiftStartUtc);
+        endLocal = Clock.ToLocal(form.ShiftEndUtc);
+    }
+
+    private async Task TeamChangedAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var teamId))
+        {
+            form!.ShiftStartUtc = Clock.ToUtc(startLocal, GapHandling.ShiftForward) ?? form.ShiftStartUtc;
+            form.ShiftEndUtc = Clock.ToUtc(endLocal, GapHandling.ShiftForward) ?? form.ShiftEndUtc;
+            await NewFormAsync(teamId, form.TemplateId);
+        }
+    }
+
+    private async Task TemplateChangedAsync(ChangeEventArgs e)
+    {
+        var templateId = int.TryParse(e.Value?.ToString(), out var id) ? id : (int?)null;
+        form!.ShiftStartUtc = Clock.ToUtc(startLocal, GapHandling.ShiftForward) ?? form.ShiftStartUtc;
+        form.ShiftEndUtc = Clock.ToUtc(endLocal, GapHandling.ShiftForward) ?? form.ShiftEndUtc;
+        if (templateId is null)
+        {
+            form.TemplateId = null;
+            form.Sections.RemoveAll(s => !custom.Contains(s));
+            return;
+        }
+        await NewFormAsync(form.TeamId, templateId);
+    }
+
+    private void AddSection()
+    {
+        var section = new SectionForm { Kind = SectionKind.Notes };
+        custom.Add(section);
+        form!.Sections.Add(section);
+    }
+
+    private async Task SaveAsync(bool submit)
+    {
+        if (form is null || busy)
+        {
+            return;
+        }
+        message = null;
+        var start = Clock.ToUtc(startLocal);
+        var end = Clock.ToUtc(endLocal);
+        if (start is null || end is null)
+        {
+            message = T["error.time_gap"];
+            return;
+        }
+        form.ShiftStartUtc = start.Value;
+        form.ShiftEndUtc = end.Value;
+        busy = true;
+        try
+        {
+            if (Id is { } id)
+            {
+                await Handovers.UpdateAsync(actor, id, version, form, submit);
+                Navigation.NavigateTo($"/handovers/{id}");
+            }
+            else
+            {
+                var handover = await Handovers.CreateAsync(actor, form, submit);
+                Navigation.NavigateTo(submit ? $"/handovers/{handover.Id}" : $"/handovers/{handover.Id}/edit", forceLoad: !submit);
+            }
+        }
+        catch (HandoverException e)
+        {
+            message = Display.Error(T, e);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            await Handovers.DeleteDraftAsync(actor, Id!.Value);
+            Navigation.NavigateTo("/");
+        }
+        catch (HandoverException e)
+        {
+            message = Display.Error(T, e);
+        }
+    }
+}

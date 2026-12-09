@@ -1,0 +1,201 @@
+@page "/history"
+@attribute [Authorize]
+@inject HandoverService Handovers
+@inject NavigationManager Navigation
+
+<PageTitle>@T["history.title"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["history.title"]</h1>
+        <p>@T["history.subtitle"]</p>
+    </div>
+    <div class="row">
+        <a class="btn btn-secondary" href="@ReportUrl("csv")" download data-enhance-nav="false">@T["report.csv"]</a>
+        <a class="btn btn-secondary" href="@ReportUrl("pdf")" download data-enhance-nav="false">@T["report.pdf"]</a>
+    </div>
+</div>
+
+<form class="card card-body filters mb-1" role="search" @onsubmit="Apply" @onsubmit:preventDefault>
+    <div class="field wide">
+        <label for="q">@T["history.search"]</label>
+        <input id="q" type="search" class="input" @bind="text" placeholder="@T["history.search_placeholder"]" />
+    </div>
+    <div class="field">
+        <label for="team">@T["handover.team"]</label>
+        <select id="team" class="input" @bind="teamId">
+            <option value="">@T["history.all"]</option>
+            @foreach (var team in teams)
+            {
+                <option value="@team.Id">@team.Name</option>
+            }
+        </select>
+    </div>
+    @if (teams.FirstOrDefault(t => t.Id == teamId) is { WorkAreas.Count: > 0 } selected)
+    {
+        <div class="field">
+            <label for="area">@T["handover.work_area"]</label>
+            <select id="area" class="input" @bind="areaId">
+                <option value="">@T["history.all"]</option>
+                @foreach (var area in selected.WorkAreas.OrderBy(a => a.Name))
+                {
+                    <option value="@area.Id">@area.Name</option>
+                }
+            </select>
+        </div>
+    }
+    <div class="field">
+        <label for="status">@T["history.status"]</label>
+        <select id="status" class="input" @bind="status">
+            <option value="">@T["history.all"]</option>
+            @foreach (var s in Enum.GetValues<HandoverStatus>())
+            {
+                <option value="@s">@Display.Status(T, s)</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="priority">@T["handover.priority"]</label>
+        <select id="priority" class="input" @bind="priority">
+            <option value="">@T["history.all"]</option>
+            @foreach (var p in Enum.GetValues<Priority>())
+            {
+                <option value="@p">@Display.Priority(T, p)</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="from">@T["history.from"]</label>
+        <input id="from" type="date" class="input" @bind="from" />
+    </div>
+    <div class="field">
+        <label for="to">@T["history.to"]</label>
+        <input id="to" type="date" class="input" @bind="to" />
+    </div>
+    <label class="check align-end"><input type="checkbox" @bind="openFollowUps" /> <span>@T["history.open_followups"]</span></label>
+    <div class="form-actions align-end">
+        <button type="submit" class="btn btn-primary">@T["history.apply"]</button>
+        <a class="btn btn-ghost" href="/history">@T["history.clear"]</a>
+    </div>
+</form>
+
+@if (page is null)
+{
+    <p class="muted">@T["app.loading"]</p>
+}
+else
+{
+    <section class="card" aria-live="polite">
+        <div class="card-head">
+            <h2>@T["history.results", page.Total]</h2>
+            @if (page.Pages > 1)
+            {
+                <span class="small muted">@T["history.page", page.Page, page.Pages]</span>
+            }
+        </div>
+        @if (page.Items.Count == 0)
+        {
+            <p class="card-body muted">@T["history.none"]</p>
+        }
+        else
+        {
+            <ul class="card-list">
+                @foreach (var handover in page.Items)
+                {
+                    <li><HandoverItem Handover="handover" /></li>
+                }
+            </ul>
+        }
+    </section>
+    @if (page.Pages > 1)
+    {
+        <nav class="pager" aria-label="@T["history.pages"]">
+            @if (page.Page > 1)
+            {
+                <a class="btn btn-secondary btn-sm" href="@PageUrl(page.Page - 1)">← @T["history.previous"]</a>
+            }
+            @if (page.Page < page.Pages)
+            {
+                <a class="btn btn-secondary btn-sm" href="@PageUrl(page.Page + 1)">@T["history.next"] →</a>
+            }
+        </nav>
+    }
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "q")]
+    private string? Q { get; set; }
+
+    [SupplyParameterFromQuery(Name = "team")]
+    private int? Team { get; set; }
+
+    [SupplyParameterFromQuery(Name = "area")]
+    private int? Area { get; set; }
+
+    [SupplyParameterFromQuery(Name = "status")]
+    private string? Status { get; set; }
+
+    [SupplyParameterFromQuery(Name = "priority")]
+    private string? PriorityQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "from")]
+    private string? From { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    private string? To { get; set; }
+
+    [SupplyParameterFromQuery(Name = "open")]
+    private bool Open { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    private int? PageNumber { get; set; }
+
+    private Actor actor = default!;
+    private List<Team> teams = [];
+    private HistoryPage? page;
+    private string? text;
+    private int? teamId;
+    private int? areaId;
+    private HandoverStatus? status;
+    private Priority? priority;
+    private DateOnly? from;
+    private DateOnly? to;
+    private bool openFollowUps;
+
+    protected override async Task OnInitializedAsync()
+    {
+        actor = (await AuthState).User.Actor();
+        teams = await Handovers.VisibleTeamsAsync(actor);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var query = ReportQueries.Parse(Q, Team, Area, Status, PriorityQuery, From, To, Open, PageNumber);
+        (text, teamId, areaId, status, priority, from, to, openFollowUps) =
+            (query.Text, query.TeamId, query.WorkAreaId, query.Status, query.Priority, query.From, query.To, query.OpenFollowUps);
+        page = await Handovers.HistoryAsync(actor, query);
+    }
+
+    private string QueryString(int? pageNumber = null) =>
+        ReportQueries.ToQueryString(new HistoryQuery
+        {
+            Text = text,
+            TeamId = teamId,
+            WorkAreaId = teams.FirstOrDefault(t => t.Id == teamId)?.WorkAreas.Any(a => a.Id == areaId) == true ? areaId : null,
+            Status = status,
+            Priority = priority,
+            From = from,
+            To = to,
+            OpenFollowUps = openFollowUps,
+            Page = pageNumber ?? 1,
+        });
+
+    private void Apply() => Navigation.NavigateTo("/history" + QueryString());
+
+    private string PageUrl(int number) => "/history" + QueryString(number);
+
+    private string ReportUrl(string format) => $"/reports/handovers.{format}" + QueryString();
+}

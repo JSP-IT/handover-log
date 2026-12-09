@@ -1,0 +1,376 @@
+using System.Globalization;
+using HandoverLog.Domain;
+using HandoverLog.Handovers;
+using Microsoft.EntityFrameworkCore;
+
+namespace HandoverLog.Data;
+
+/// <summary>A fictitious person of the example data. The key is used for the sample sign-in addresses (key@example.com).</summary>
+public sealed record ExamplePerson(string Key, string FinnishName, string EnglishName, UserRole Role);
+
+/// <summary>
+/// The example content shared by the sample data (Seed:SampleData) and the demo data of JSP-IT Business Suite: three
+/// teams of a small Finnish company with their work areas, two handover templates, and a week of shift handovers with
+/// activities, follow-ups, acknowledgements and amendments, relative to now. The people come from the caller, who
+/// decides their addresses and whether they can sign in.
+/// </summary>
+internal static class ExampleData
+{
+    public static readonly ExamplePerson Supervisor = new("supervisor", "Sanna Saarinen", "Sarah Shaw", UserRole.Supervisor);
+    public static readonly ExamplePerson Eeva = new("employee", "Eeva Esimerkki", "Emma Employee", UserRole.Employee);
+    public static readonly ExamplePerson Mikko = new("mikko", "Mikko Mäkelä", "Mike Miller", UserRole.Employee);
+    public static readonly ExamplePerson Olli = new("oliver", "Olli Oksanen", "Oliver Oak", UserRole.Employee);
+    public static readonly ExamplePerson Sofia = new("sofia", "Sofia Salo", "Sofia Stone", UserRole.Employee);
+    public static readonly ExamplePerson Leo = new("leo", "Leo Laine", "Leo Lake", UserRole.Employee);
+    public static readonly ExamplePerson Timo = new("timo", "Timo Tuominen", "Tom Turner", UserRole.Employee);
+
+    public static readonly IReadOnlyList<ExamplePerson> People = [Supervisor, Eeva, Mikko, Olli, Sofia, Leo, Timo];
+
+    private sealed record Shift(string FinnishLabel, string EnglishLabel, int StartMinute, int Hours);
+
+    private sealed record Content(string Title, string Summary, string[] Notes, (string Text, bool Done)[] Activities,
+        (string Title, Priority Priority, int? DueDays)[] FollowUps, Priority Priority = Priority.Normal, int Shift = 0, int Area = -1);
+
+    /// <summary>
+    /// Adds the example content. <paramref name="person"/> creates (and adds) the user for a person. A
+    /// <paramref name="caller"/> (the person who pressed the demo button) joins the teams, receives the latest
+    /// reception handover and gets a follow-up. Every row is marked with <paramref name="isDemo"/>.
+    /// </summary>
+    public static async Task AddAsync(HandoverDbContext db, ZoneClock clock, string language, bool isDemo, Func<ExamplePerson, User> person,
+        User? caller, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(person);
+        var fi = Localization.Text.Normalize(language) == "fi";
+        string T(string finnish, string english) => fi ? finnish : english;
+        var now = clock.UtcNow;
+
+        var users = People.ToDictionary(p => p.Key, person);
+        var supervisor = users[Supervisor.Key];
+
+        // Team and template names are unique: a name that the organisation already uses gets a suffix.
+        var teamNames = (await db.Teams.Select(t => t.Name).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var templateNames = (await db.Templates.Select(t => t.Name).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        string Unique(HashSet<string> names, string name)
+        {
+            var candidate = name;
+            for (var n = 1; !names.Add(candidate); n++)
+            {
+                candidate = n == 1 ? $"{name} ({T("esimerkki", "example")})" : $"{name} ({T("esimerkki", "example")} {n.ToString(CultureInfo.InvariantCulture)})";
+            }
+            return candidate;
+        }
+
+        Team NewTeam(string finnish, string english, string descriptionFi, string descriptionEn, ExamplePerson[] members, params (string Fi, string En)[] areas)
+        {
+            var team = new Team
+            {
+                Name = Unique(teamNames, T(finnish, english)),
+                Description = T(descriptionFi, descriptionEn),
+                CreatedUtc = now.AddDays(-30),
+                IsDemo = isDemo,
+                WorkAreas = [.. areas.Select(a => new WorkArea { Name = T(a.Fi, a.En), IsDemo = isDemo })],
+                Members = [.. members.Select(m => new TeamMember { User = users[m.Key] })],
+            };
+            if (caller is not null)
+            {
+                team.Members.Add(new TeamMember { User = caller });
+            }
+            db.Teams.Add(team);
+            return team;
+        }
+        var reception = NewTeam("Vastaanotto", "Reception", "Asiakaspalvelu ja aula, arkisin kahdessa vuorossa.",
+            "Customer service and the lobby, two shifts on weekdays.", [Eeva, Mikko], ("Aula", "Lobby"), ("Puhelinpalvelu", "Phone service"));
+        var warehouse = NewTeam("Varasto", "Warehouse", "Tavaran vastaanotto, kylmävarasto ja lähettämö kolmessa vuorossa.",
+            "Goods-in, cold storage and dispatch in three shifts.", [Olli, Sofia, Leo],
+            ("Tavaran vastaanotto", "Goods-in"), ("Kylmävarasto", "Cold storage"), ("Lähettämö", "Dispatch"));
+        var facilities = NewTeam("Kiinteistöhuolto", "Facilities", "Kiinteistön laitteet, kulunvalvonta ja päivystys.",
+            "Building equipment, access control and on-call duty.", [Timo]);
+
+        var standard = new HandoverTemplate
+        {
+            Name = Unique(templateNames, T("Vuoronvaihto", "Shift handover")),
+            Description = T("Yleinen pohja kaikille tiimeille.", "General template for every team."),
+            CreatedUtc = now.AddDays(-30),
+            IsDemo = isDemo,
+            Sections =
+            [
+                new() { SortOrder = 0, Title = T("Tilanne vuoron lopussa", "Situation at the end of the shift"), Kind = SectionKind.Notes, Required = true,
+                    Guidance = T("Mitä seuraavan vuoron pitää tietää ensimmäiseksi?", "What does the next shift need to know first?") },
+                new() { SortOrder = 1, Title = T("Avoimet asiat", "Open matters"), Kind = SectionKind.Notes,
+                    Guidance = T("Kesken jääneet asiat ja odottavat yhteydenotot.", "Unfinished matters and pending contacts.") },
+                new() { SortOrder = 2, Title = T("Vuoron lopetus", "End of shift"), Kind = SectionKind.Checklist,
+                    Items = T("Kassa täsmätty\nAvaimet palautettu\nViestit luettu", "Till balanced\nKeys returned\nMessages read") },
+            ],
+        };
+        var warehouseTemplate = new HandoverTemplate
+        {
+            Name = Unique(templateNames, T("Varaston vuoronvaihto", "Warehouse shift handover")),
+            Description = T("Kylmäketjun tarkistukset mukana.", "Includes the cold chain checks."),
+            Team = warehouse,
+            CreatedUtc = now.AddDays(-30),
+            IsDemo = isDemo,
+            Sections =
+            [
+                new() { SortOrder = 0, Title = T("Tilanne vuoron lopussa", "Situation at the end of the shift"), Kind = SectionKind.Notes, Required = true },
+                new() { SortOrder = 1, Title = T("Kylmäketju", "Cold chain"), Kind = SectionKind.Checklist, Required = true,
+                    Guidance = T("Merkitse tehdyt tarkistukset.", "Tick the checks that were done."),
+                    Items = T("Lämpötilat kirjattu\nKylmähuoneen ovet suljettu\nHälytykset käyty läpi", "Temperatures logged\nCold room doors closed\nAlarms reviewed") },
+                new() { SortOrder = 2, Title = T("Lähtevät toimitukset", "Outgoing deliveries"), Kind = SectionKind.Notes },
+            ],
+        };
+        db.Templates.AddRange(standard, warehouseTemplate);
+        await db.SaveChangesAsync(ct);
+
+        Content[] receptionContent =
+        [
+            new(T("Aamuvuoro: rauhallinen päivä", "Day shift: a quiet day"),
+                T("Asiakkaita normaalisti. Kokoushuoneen varaukset tarkistettu huomiselle.", "Normal number of visitors. Meeting room bookings checked for tomorrow."),
+                [T("Kaikki kunnossa, ei poikkeamia.", "All in order, nothing unusual."), T("Toimittaja soittaa huomenna tilauksesta.", "A supplier will call tomorrow about an order.")],
+                [(T("Postit lajiteltu", "Mail sorted"), true), (T("Vierailijakortit palautettu", "Visitor badges returned"), true)],
+                [(T("Soita takaisin tilitoimistolle", "Call the accounting firm back"), Priority.Normal, 1)], Area: 1),
+            new(T("Iltavuoro: aulan ovi jumittaa", "Evening shift: lobby door sticking"),
+                T("Aulan pääovi jäi kerran auki, kiinteistöhuolto tiedossa.", "The main lobby door stayed open once; facilities informed."),
+                [T("Ovi jumittaa, käytä sivuovea iltaisin.", "The door sticks; use the side door in the evenings."), T("Ei muita avoimia asioita.", "No other open matters.")],
+                [(T("Iltakierros tehty", "Evening round done"), true), (T("Hälytys kytketty", "Alarm armed"), true)],
+                [(T("Varmista oven korjaus kiinteistöhuollolta", "Confirm the door repair with facilities"), Priority.High, 1)], Priority.High, Shift: 1, Area: 0),
+            new(T("Aamuvuoro: asiakastilaisuus", "Day shift: customer event"),
+                T("Asiakastilaisuus klo 13, kahvitus tilattu. Kaksi vierailijaa odottaa kulkukorttia.", "Customer event at 13:00, coffee ordered. Two visitors are waiting for access cards."),
+                [T("Tilaisuus sujui hyvin.", "The event went well."), T("Kulkukortit tilattu, saapuvat huomenna.", "Access cards ordered, arriving tomorrow.")],
+                [(T("Tilaisuuden ilmoittautumiset tarkistettu", "Event registrations checked"), true), (T("Kulkukorttien luovutus", "Hand over access cards"), false)],
+                [(T("Luovuta kulkukortit vierailijoille", "Give the access cards to the visitors"), Priority.Normal, 1)], Area: 0),
+        ];
+        Content[] warehouseContent =
+        [
+            new(T("Aamuvuoro: kaksi toimitusta saapui", "Morning shift: two deliveries arrived"),
+                T("Kaksi kuormaa purettu, yksi lava vaurioitunut ja kuvattu.", "Two loads unloaded; one damaged pallet photographed."),
+                [T("Vaurioitunut lava erillään laiturilla 2.", "The damaged pallet is set aside at dock 2."), T("Kaikki tarkistukset tehty.", "All checks done."), T("Iltapäivän nouto klo 15.", "Afternoon pickup at 15:00.")],
+                [(T("Saapuneet kirjattu järjestelmään", "Arrivals recorded in the system"), true), (T("Reklamaatio toimittajalle", "Claim to the supplier"), false)],
+                [(T("Tee reklamaatio vaurioituneesta lavasta", "File a claim for the damaged pallet"), Priority.High, 1)], Priority.High, Shift: 0, Area: 0),
+            new(T("Iltavuoro: lähetykset ajallaan", "Evening shift: dispatch on time"),
+                T("Kaikki illan lähetykset lähtivät. Trukin akku latauksessa.", "All evening shipments left. The forklift battery is charging."),
+                [T("Ei poikkeamia.", "Nothing unusual."), T("Lämpötilat normaalit.", "Temperatures normal."), T("Huomisen keräilylistat tulostettu.", "Tomorrow's picking lists printed.")],
+                [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Laiturit siivottu", "Docks cleaned"), true)],
+                [], Shift: 1, Area: 2),
+            new(T("Yövuoro: kylmähuoneen hälytys", "Night shift: cold room alarm"),
+                T("Kylmähuoneen lämpötilahälytys klo 02.40, ovi ollut raollaan. Lämpötila palautui 20 minuutissa.", "Cold room temperature alarm at 02:40; the door had been ajar. The temperature recovered in 20 minutes."),
+                [T("Tuotteet tarkistettu, ei hävikkiä.", "Products checked, no losses."), T("Hälytys kuitattu, oven tiiviste tarkistettava.", "Alarm reviewed; the door seal needs checking."), T("Aamun toimitus odottaa laiturilla 1.", "The morning delivery is waiting at dock 1.")],
+                [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Oven tiiviste tarkistettu", "Door seal checked"), false)],
+                [(T("Tilaa kylmähuoneen oven tiivisteen tarkistus", "Order a check of the cold room door seal"), Priority.Urgent, 0)], Priority.Urgent, Shift: 2, Area: 1),
+        ];
+        Content[] facilitiesContent =
+        [
+            new(T("Päivystys: ilmanvaihdon huolto", "On call: ventilation service"),
+                T("Ilmanvaihtokoneen suodattimet vaihdettu. Aulan ovi säädetty.", "Ventilation unit filters replaced. Lobby door adjusted."),
+                [T("Huoltoraportti kansiossa.", "The service report is in the folder."), T("Ei avoimia vikailmoituksia.", "No open fault reports.")],
+                [(T("Suodattimet vaihdettu", "Filters replaced"), true), (T("Aulan oven säätö", "Lobby door adjustment"), true)],
+                [(T("Tilaa uudet suodattimet varastoon", "Order new filters for stock"), Priority.Normal, 7)]),
+            new(T("Päivystys: kulunvalvonnan päivitys", "On call: access control update"),
+                T("Kulunvalvonnan ohjelmisto päivitetty. Kaksi korttia lukittu.", "Access control software updated. Two cards blocked."),
+                [T("Päivitys onnistui, testattu pääovella.", "The update worked; tested at the main door."), T("Lukitut kortit ilmoitettu vastaanottoon.", "Blocked cards reported to reception.")],
+                [(T("Päivitys testattu", "Update tested"), true)],
+                []),
+        ];
+
+        var receptionShifts = new[] { new Shift("Aamu", "Day", 7 * 60, 8), new Shift("Ilta", "Evening", 15 * 60, 8) };
+        var warehouseShifts = new[] { new Shift("Aamu", "Morning", 6 * 60, 8), new Shift("Ilta", "Evening", 14 * 60, 8), new Shift("Yö", "Night", 22 * 60, 8) };
+        var facilitiesShifts = new[] { new Shift("Päivä", "Day", 7 * 60, 8) };
+
+        var handovers = new List<(Handover Handover, User? Acknowledger)>();
+        var counter = 0;
+        void Plan(Team team, Shift[] shifts, Content[] content, HandoverTemplate template, ExamplePerson[] authors, int everyNthDay, bool receive)
+        {
+            var planned = new List<Handover>();
+            for (var day = -6; day <= 0; day++)
+            {
+                var date = clock.Today.AddDays(day);
+                if (everyNthDay > 1 && Math.Abs(day) % everyNthDay != 0)
+                {
+                    continue;
+                }
+                for (var s = 0; s < shifts.Length; s++)
+                {
+                    var shift = shifts[s];
+                    var start = clock.ToUtc(date, shift.StartMinute, GapHandling.ShiftForward)!.Value;
+                    var end = start.AddHours(shift.Hours);
+                    if (end > now)
+                    {
+                        continue;
+                    }
+                    // Each shift has its own kind of content; the days take turns between them.
+                    var candidates = content.Where(x => x.Shift == s).ToArray();
+                    var c = candidates[Math.Abs(day) / everyNthDay % candidates.Length];
+                    var author = users[authors[counter % authors.Length].Key];
+                    counter++;
+                    var handover = new Handover
+                    {
+                        Team = team,
+                        WorkArea = c.Area < 0 || team.WorkAreas.Count == 0 ? null : team.WorkAreas[c.Area % team.WorkAreas.Count],
+                        Template = template,
+                        Title = c.Title,
+                        ShiftLabel = T(shift.FinnishLabel, shift.EnglishLabel),
+                        ShiftStartUtc = start,
+                        ShiftEndUtc = end,
+                        Priority = c.Priority,
+                        Status = HandoverStatus.Submitted,
+                        Summary = c.Summary,
+                        Author = author,
+                        CreatedUtc = end.AddMinutes(-20),
+                        UpdatedUtc = end.AddMinutes(-5),
+                        SubmittedUtc = end.AddMinutes(-5),
+                        IsDemo = isDemo,
+                    };
+                    var notes = 0;
+                    foreach (var section in template.Sections.OrderBy(s => s.SortOrder))
+                    {
+                        handover.Sections.Add(new HandoverSection
+                        {
+                            SortOrder = section.SortOrder,
+                            Title = section.Title,
+                            Kind = section.Kind,
+                            Guidance = section.Guidance,
+                            Required = section.Required,
+                            Text = section.Kind == SectionKind.Notes && notes < c.Notes.Length ? c.Notes[notes++] : null,
+                            Checklist = section.Kind == SectionKind.Checklist
+                                ? Checklist.Write(section.ItemList.Select((item, i) => new Checklist.Item(item, (counter + i) % 4 != 0)))
+                                : null,
+                        });
+                    }
+                    handover.Activities.AddRange(c.Activities.Select((a, i) => new HandoverActivity { SortOrder = i, Text = a.Text, IsDone = a.Done }));
+                    var followUps = c.FollowUps.Select((f, i) => new FollowUp
+                    {
+                        SortOrder = i,
+                        Title = f.Title,
+                        Priority = f.Priority,
+                        DueDate = f.DueDays is { } days ? DateOnly.FromDateTime(clock.ToLocal(end)).AddDays(days) : null,
+                        Assignee = users[authors[(counter + 1) % authors.Length].Key],
+                        CreatedUtc = handover.CreatedUtc,
+                        UpdatedUtc = handover.CreatedUtc,
+                    });
+                    handover.FollowUps.AddRange(followUps);
+                    planned.Add(handover);
+                    db.Handovers.Add(handover);
+                }
+            }
+
+            // Every handover but the latest was acknowledged by the next shift; the latest waits.
+            for (var i = 0; i < planned.Count; i++)
+            {
+                var handover = planned[i];
+                var next = i + 1 < planned.Count ? planned[i + 1].Author : null;
+                var acknowledger = next is not null && next != handover.Author ? next : supervisor;
+                handovers.Add((handover, i + 1 < planned.Count ? acknowledger : null));
+                // Older follow-ups were completed by the person they were assigned to.
+                if (handover.ShiftEndUtc < now.AddDays(-2))
+                {
+                    foreach (var followUp in handover.FollowUps)
+                    {
+                        followUp.Status = FollowUpStatus.Done;
+                        followUp.CompletedBy = followUp.Assignee;
+                        followUp.CompletedUtc = handover.ShiftEndUtc.AddHours(10);
+                        followUp.UpdatedUtc = followUp.CompletedUtc.Value;
+                        followUp.CompletionNote = T("Hoidettu.", "Done.");
+                    }
+                }
+            }
+            if (receive && caller is not null && planned.Count > 0)
+            {
+                var latest = planned[^1];
+                latest.Recipient = caller;
+                if (latest.FollowUps.FirstOrDefault() is { } followUp)
+                {
+                    followUp.Assignee = caller;
+                }
+            }
+        }
+
+        Plan(reception, receptionShifts, receptionContent, standard, [Eeva, Mikko], 1, receive: true);
+        Plan(warehouse, warehouseShifts, warehouseContent, warehouseTemplate, [Olli, Sofia, Leo], 1, receive: false);
+        Plan(facilities, facilitiesShifts, facilitiesContent, standard, [Timo], 2, receive: false);
+
+        // A draft of the shift in progress.
+        var current = warehouseShifts.Select(s => clock.ToUtc(clock.Today, s.StartMinute, GapHandling.ShiftForward)!.Value)
+            .Where(start => start <= now && start.AddHours(8) > now).Cast<DateTime?>().FirstOrDefault()
+            ?? clock.ToUtc(clock.Today.AddDays(-1), 22 * 60, GapHandling.ShiftForward)!.Value;
+        var draft = new Handover
+        {
+            Team = warehouse,
+            WorkArea = warehouse.WorkAreas[0],
+            Template = warehouseTemplate,
+            Title = T("Vuoro kesken: tavaran vastaanotto", "Shift in progress: goods-in"),
+            ShiftLabel = T("Kesken", "In progress"),
+            ShiftStartUtc = current,
+            ShiftEndUtc = current.AddHours(8),
+            Status = HandoverStatus.Draft,
+            Summary = T("Kirjataan vuoron aikana.", "Written during the shift."),
+            Author = users[Sofia.Key],
+            CreatedUtc = now.AddMinutes(-30),
+            UpdatedUtc = now.AddMinutes(-30),
+            IsDemo = isDemo,
+            Sections = [.. warehouseTemplate.Sections.Select(s => new HandoverSection
+            {
+                SortOrder = s.SortOrder, Title = s.Title, Kind = s.Kind, Guidance = s.Guidance, Required = s.Required,
+                Checklist = s.Kind == SectionKind.Checklist ? Checklist.FromItems(s.Items) : null,
+            })],
+        };
+        db.Handovers.Add(draft);
+
+        foreach (var (handover, _) in handovers)
+        {
+            handover.SearchText = HandoverService.SearchText(handover);
+        }
+        draft.SearchText = HandoverService.SearchText(draft);
+        await db.SaveChangesAsync(ct);
+
+        // Acknowledgements after the content is saved: the database refuses new content of an acknowledged handover.
+        foreach (var (handover, acknowledger) in handovers)
+        {
+            Audit.Add(db, Actor.For(handover.Author!), handover.CreatedUtc, AuditActions.HandoverCreated, handover.Id, isDemo: isDemo);
+            Audit.Add(db, Actor.For(handover.Author!), handover.SubmittedUtc!.Value, AuditActions.HandoverSubmitted, handover.Id, isDemo: isDemo);
+            if (acknowledger is null)
+            {
+                continue;
+            }
+            handover.Status = HandoverStatus.Acknowledged;
+            handover.AcknowledgedBy = acknowledger;
+            handover.AcknowledgedUtc = handover.ShiftEndUtc.AddMinutes(10);
+            handover.AcknowledgementNote = handover.Priority >= Priority.High ? T("Luettu, otan hoitaakseni.", "Read, I will take care of it.") : null;
+            handover.Version++;
+            Audit.Add(db, Actor.For(acknowledger), handover.AcknowledgedUtc.Value, AuditActions.HandoverAcknowledged, handover.Id, isDemo: isDemo);
+        }
+        await db.SaveChangesAsync(ct);
+
+        // One documented amendment that was acknowledged, and one that waits.
+        var acknowledged = handovers.Where(h => h.Acknowledger is not null).Select(h => h.Handover).ToList();
+        var amendments = new[]
+        {
+            (Index: 1, Reason: T("Lavan määrä korjattu", "Pallet count corrected"),
+                Text: T("Vaurioituneita lavoja oli kaksi, ei yksi. Molemmat kuvattu.", "There were two damaged pallets, not one. Both photographed."), Acknowledge: true),
+            (Index: 3, Reason: T("Puuttuva tieto", "Missing information"),
+                Text: T("Huoltoyhtiön yhteyshenkilö on vaihtunut, uusi numero ilmoitustaululla.", "The service company's contact person has changed; the new number is on the notice board."), Acknowledge: false),
+        };
+        foreach (var a in amendments.Where(a => a.Index < acknowledged.Count))
+        {
+            var handover = acknowledged[acknowledged.Count - 1 - a.Index];
+            var amendment = new Amendment
+            {
+                Handover = handover,
+                Author = handover.Author,
+                CreatedUtc = handover.AcknowledgedUtc!.Value.AddHours(2),
+                Reason = a.Reason,
+                Text = a.Text,
+            };
+            if (a.Acknowledge)
+            {
+                amendment.AcknowledgedBy = handover.AcknowledgedBy;
+                amendment.AcknowledgedUtc = amendment.CreatedUtc.AddHours(1);
+            }
+            db.Amendments.Add(amendment);
+            handover.Amendments.Add(amendment);
+            Audit.Add(db, Actor.For(handover.Author!), amendment.CreatedUtc, AuditActions.HandoverAmended, handover.Id, detail: a.Reason, isDemo: isDemo);
+            handover.SearchText = HandoverService.SearchText(handover);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+}

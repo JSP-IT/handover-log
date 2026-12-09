@@ -1,0 +1,89 @@
+@page "/admin/audit"
+@attribute [Authorize(Roles = "Admin")]
+@inject AdminService Admin
+@inject SettingsService Settings
+
+<PageTitle>@T["nav.audit"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.audit"]</h1>
+        <p>@T["admin.audit.subtitle"]</p>
+    </div>
+</div>
+
+<form class="card card-body filters mb-1" role="search" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+    <div class="field">
+        <label for="a-action">@T["admin.audit.action"]</label>
+        <select id="a-action" class="input" @bind="action">
+            <option value="">@T["history.all"]</option>
+            @foreach (var a in AuditActions.All)
+            {
+                <option value="@a">@T["audit." + a]</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="a-from">@T["history.from"]</label>
+        <input id="a-from" type="date" class="input" @bind="from" />
+    </div>
+    <div class="field">
+        <label for="a-to">@T["history.to"]</label>
+        <input id="a-to" type="date" class="input" @bind="to" />
+    </div>
+    <div class="field wide">
+        <label for="a-q">@T["history.search"]</label>
+        <input id="a-q" type="search" class="input" @bind="text" />
+    </div>
+    <div class="form-actions align-end">
+        <button type="submit" class="btn btn-primary">@T["history.apply"]</button>
+    </div>
+</form>
+
+<section class="card">
+    <div class="card-head">
+        <h2>@T["admin.audit.count", entries.Count]</h2>
+        <span class="small muted">@T["admin.audit.limit"]</span>
+    </div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">@T["admin.audit.time"]</th>
+                    <th scope="col">@T["admin.audit.person"]</th>
+                    <th scope="col">@T["admin.audit.action"]</th>
+                    <th scope="col">@T["admin.audit.detail"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in entries)
+                {
+                    <tr>
+                        <td class="nowrap small">@Display.When(Settings.Clock, entry.Utc)</td>
+                        <td>@entry.ActorName</td>
+                        <td>
+                            @T["audit." + entry.Action]
+                            @if (entry.HandoverId is { } handoverId)
+                            {
+                                @(" ")<a class="small" href="/handovers/@handoverId">#@handoverId</a>
+                            }
+                        </td>
+                        <td class="small">@entry.Target @entry.Detail</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private List<AuditEntry> entries = [];
+    private string? action;
+    private string? text;
+    private DateOnly? from;
+    private DateOnly? to;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => entries = await Admin.AuditAsync(action, text, from, to, 500);
+}

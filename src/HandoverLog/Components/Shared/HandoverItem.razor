@@ -1,0 +1,50 @@
+@* One handover in a list: title, team, shift, author, state and open follow-ups. *@
+@inject SettingsService Settings
+
+<div class="ho-item @PriorityClass">
+    <div class="ho-main">
+        <a class="ho-title" href="/handovers/@Handover.Id">@Handover.Title</a>
+        <div class="ho-meta">
+            <span>@Handover.Team.Name@(Handover.WorkArea is { } area ? " · " + area.Name : "")</span>
+            <span>@Display.Period(Clock, Handover.ShiftStartUtc, Handover.ShiftEndUtc)@(Handover.ShiftLabel is { } label ? " · " + label : "")</span>
+            <span>@(Handover.Author?.Name ?? Handover.SourceName)</span>
+        </div>
+    </div>
+    <div class="ho-badges">
+        @if (Handover.Priority != Priority.Normal)
+        {
+            <span class="@Display.PriorityClass(Handover.Priority)">@Display.Priority(T, Handover.Priority)</span>
+        }
+        @if (OpenFollowUps > 0)
+        {
+            <span class="badge badge-brand" title="@T["handover.open_followups"]">@T["handover.open_followups_count", OpenFollowUps]</span>
+        }
+        @if (Handover.Amendments.Count > 0)
+        {
+            <span class="badge">@T["handover.amendments_count", Handover.Amendments.Count]</span>
+        }
+        @if (ShowStatus)
+        {
+            <span class="@Display.StatusClass(Handover.Status)">@Display.Status(T, Handover.Status)</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Handover Handover { get; set; } = default!;
+
+    [Parameter]
+    public bool ShowStatus { get; set; } = true;
+
+    private ZoneClock Clock => Settings.ClockFor(Handover.Team);
+
+    private int OpenFollowUps => Handover.FollowUps.Count(f => f.Status == FollowUpStatus.Open);
+
+    private string PriorityClass => Handover.Priority switch
+    {
+        Priority.Urgent => "ho-urgent",
+        Priority.High => "ho-high",
+        _ => "",
+    };
+}

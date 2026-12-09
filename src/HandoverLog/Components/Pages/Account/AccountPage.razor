@@ -1,0 +1,98 @@
+@page "/account"
+@attribute [Authorize]
+@using Microsoft.Extensions.Options
+@using HandoverLog.Email
+@inject AccountService Accounts
+@inject AdminService Admin
+@inject IOptions<EmailOptions> Email
+@inject SuiteSettings Suite
+
+<PageTitle>@T["account.title"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["account.title"]</h1>
+        <p>@T["account.subtitle"]</p>
+    </div>
+</div>
+
+@if (user is not null)
+{
+    <div class="layout-2">
+        <div class="stack">
+            <section class="card card-body stack-sm">
+                <h2>@T["account.profile"]</h2>
+                <table class="table">
+                    <tbody>
+                        <tr><th scope="row">@T["user.name"]</th><td>@user.Name</td></tr>
+                        <tr><th scope="row">@T["user.email"]</th><td>@user.Email</td></tr>
+                        <tr><th scope="row">@T["user.role"]</th><td>@T[$"user.roles.{user.Role}"]</td></tr>
+                        <tr><th scope="row">@T["nav.teams"]</th><td>@(teams.Count == 0 ? "–" : string.Join(", ", teams))</td></tr>
+                    </tbody>
+                </table>
+                <p class="small muted">@T["account.profile_hint"]</p>
+                @if (Suite.LocalLogin && user.HasPassword)
+                {
+                    <div class="form-actions">
+                        <a class="btn btn-secondary" href="/account/password" data-enhance-nav="false">@T["password.title"]</a>
+                    </div>
+                }
+                else
+                {
+                    <p class="small muted">@T["account.sso_note"]</p>
+                }
+            </section>
+
+            <section class="card card-body stack-sm">
+                <h2>@T["account.email_title"]</h2>
+                @if (Email.Value.Enabled)
+                {
+                    <label class="check">
+                        <input type="checkbox" checked="@user.EmailNotifications" @onchange="e => SetEmailAsync((bool)e.Value!)" />
+                        <span>@T["account.email_notifications"]<br /><span class="hint">@T["account.email_hint"]</span></span>
+                    </label>
+                }
+                else
+                {
+                    <p class="muted small">@T["account.email_off"]</p>
+                }
+            </section>
+
+            @if (message is not null)
+            {
+                <div class="alert alert-ok" role="status">✓ @message</div>
+            }
+        </div>
+
+        <aside class="stack">
+            <section class="card card-body stack-sm">
+                <h2>@T["account.data_title"]</h2>
+                <p class="small muted">@T["account.data_hint"]</p>
+                <a class="btn btn-secondary" href="/account/data.json" download data-enhance-nav="false">@T["account.data_export"]</a>
+            </section>
+        </aside>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private User? user;
+    private List<string> teams = [];
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var id = (await AuthState).User.Id();
+        user = await Accounts.GetAsync(id);
+        teams = [.. (await Admin.TeamsAsync()).Where(t => t.Members.Any(m => m.UserId == id)).Select(t => t.Name)];
+    }
+
+    private async Task SetEmailAsync(bool enabled)
+    {
+        await Accounts.SetEmailNotificationsAsync(user!.Id, enabled);
+        user.EmailNotifications = enabled;
+        message = T["account.saved"];
+    }
+}

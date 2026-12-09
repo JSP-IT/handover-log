@@ -1,0 +1,123 @@
+@page "/admin/settings"
+@attribute [Authorize(Roles = "Admin")]
+@using Microsoft.Extensions.Options
+@using HandoverLog.Email
+@inject AdminService Admin
+@inject SettingsService SettingsService
+@inject IOptions<EmailOptions> Email
+
+<PageTitle>@T["nav.settings"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.settings"]</h1>
+        <p>@T["admin.settings.subtitle"]</p>
+    </div>
+</div>
+
+<div class="layout-2">
+    <form class="card card-body stack" @onsubmit="SaveAsync">
+        @if (error is not null)
+        {
+            <div class="alert alert-error" role="alert">@error</div>
+        }
+        @if (saved)
+        {
+            <div class="alert alert-ok" role="status">✓ @T["admin.settings.saved"]</div>
+        }
+        <div class="field">
+            <label for="s-org">@T["admin.settings.organization"]</label>
+            <input id="s-org" class="input" maxlength="150" @bind="organization" />
+            <span class="hint">@T["admin.settings.organization_hint"]</span>
+        </div>
+        <div class="field">
+            <label for="s-zone">@T["admin.settings.time_zone"]</label>
+            <select id="s-zone" class="input" @bind="timeZone">
+                @foreach (var zone in zones)
+                {
+                    <option value="@zone">@zone</option>
+                }
+            </select>
+            <span class="hint">@T["admin.settings.time_zone_hint"]</span>
+        </div>
+        <div class="form-grid">
+            <div class="field">
+                <label for="s-retention">@T["admin.settings.retention"]</label>
+                <input id="s-retention" type="number" class="input" min="30" max="3650" @bind="handoverDays" />
+                <span class="hint">@T["admin.settings.retention_hint"]</span>
+            </div>
+            <div class="field">
+                <label for="s-audit">@T["admin.settings.audit_retention"]</label>
+                <input id="s-audit" type="number" class="input" min="30" max="3650" @bind="auditDays" />
+                <span class="hint">@T["admin.settings.audit_retention_hint"]</span>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">@T["app.save"]</button>
+        </div>
+    </form>
+
+    <aside class="stack">
+        <section class="card card-body stack-sm">
+            <h2>@T["admin.settings.email"]</h2>
+            @if (Email.Value.Enabled)
+            {
+                <p><span class="badge badge-ok">@T["admin.settings.email_on"]</span></p>
+                <p class="small muted">@T["admin.settings.email_server", Email.Value.Host!, Email.Value.From!]</p>
+            }
+            else
+            {
+                <p><span class="badge">@T["admin.settings.email_off"]</span></p>
+                <p class="small muted">@T["admin.settings.email_hint"]</p>
+            }
+        </section>
+        <section class="card card-body stack-sm">
+            <h2>@T["admin.settings.privacy"]</h2>
+            <p class="small muted">@T["admin.settings.privacy_hint"]</p>
+        </section>
+    </aside>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private string organization = "";
+    private string timeZone = "Europe/Helsinki";
+    private int handoverDays;
+    private int auditDays;
+    private List<string> zones = [];
+    private string? error;
+    private bool saved;
+
+    protected override void OnInitialized()
+    {
+        var current = SettingsService.Current.Settings;
+        organization = current.OrganizationName;
+        timeZone = current.TimeZoneId;
+        handoverDays = current.HandoverRetentionDays;
+        auditDays = current.AuditRetentionDays;
+        zones = Display.TimeZones(current.TimeZoneId);
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        saved = false;
+        try
+        {
+            await Admin.SaveSettingsAsync((await AuthState).User.Actor(), new AdminService.SettingsForm
+            {
+                OrganizationName = organization,
+                TimeZoneId = timeZone,
+                HandoverRetentionDays = handoverDays,
+                AuditRetentionDays = auditDays,
+            });
+            saved = true;
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/handover-log/blob/main/docs/events/handover.acknowledged.v1.schema.json",
+  "title": "fi.jsp-it.handover-log.handover.acknowledged.v1",
+  "description": "Someone of the receiving shift acknowledged a handover: they confirm they have read it. From now on the handover cannot be edited, only amended. The subject is the handover's id.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/envelope" }],
+  "properties": {
+    "type": { "const": "fi.jsp-it.handover-log.handover.acknowledged.v1" },
+    "data": {
+      "type": "object",
+      "required": ["handover", "followUp", "amendment"],
+      "properties": {
+        "handover": {
+          "allOf": [{ "$ref": "common.schema.json#/$defs/handover" }],
+          "properties": { "status": { "const": "acknowledged" }, "acknowledgedAt": { "type": "string", "format": "date-time" } }
+        },
+        "followUp": { "type": "null" },
+        "amendment": { "type": "null" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "specversion": "1.0",
+      "id": "0f8e5c2a-3b4d-4e6f-8a1b-2c3d4e5f6a7b",
+      "source": "urn:jsp-it:handover-log:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77",
+      "type": "fi.jsp-it.handover-log.handover.acknowledged.v1",
+      "time": "2027-03-22T04:10:00.000Z",
+      "subject": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+      "datacontenttype": "application/json",
+      "data": {
+        "handover": {
+          "id": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+          "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+          "workArea": null,
+          "title": "Night shift: cold room alarm",
+          "shiftLabel": "Night",
+          "shiftStart": "2027-03-21T20:00:00Z",
+          "shiftEnd": "2027-03-22T04:00:00Z",
+          "priority": "urgent",
+          "status": "acknowledged",
+          "submittedAt": "2027-03-22T03:55:00Z",
+          "acknowledgedAt": "2027-03-22T04:10:00Z",
+          "version": 2,
+          "url": "https://handovers.example.com/handovers/42"
+        },
+        "followUp": null,
+        "amendment": null
+      }
+    }
+  ]
+}

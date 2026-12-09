@@ -1,0 +1,197 @@
+@page "/admin/templates/new"
+@page "/admin/templates/{Id:int}"
+@inject AdminService Admin
+@inject NavigationManager Navigation
+
+<PageTitle>@Heading – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p><a href="/admin/templates">← @T["nav.templates"]</a></p>
+        <h1>@Heading</h1>
+        <p>@T["admin.templates.edit_hint"]</p>
+    </div>
+</div>
+
+@if (notFound)
+{
+    <div class="card card-body muted">@T["error.not_found"]</div>
+}
+else if (form is not null)
+{
+    <form class="stack" @onsubmit="SaveAsync">
+        <section class="card card-body stack">
+            @if (error is not null)
+            {
+                <div class="alert alert-error" role="alert">@error</div>
+            }
+            <div class="form-grid">
+                <div class="field">
+                    <label for="tp-name">@T["admin.name"]</label>
+                    <input id="tp-name" class="input" required maxlength="100" @bind="form.Name" />
+                </div>
+                <div class="field">
+                    <label for="tp-team">@T["handover.team"]</label>
+                    <select id="tp-team" class="input" @bind="form.TeamId">
+                        <option value="">@T["admin.templates.all_teams"]</option>
+                        @foreach (var team in teams)
+                        {
+                            <option value="@team.Id">@team.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label for="tp-description">@T["admin.description"]</label>
+                <input id="tp-description" class="input" maxlength="500" @bind="form.Description" />
+            </div>
+            <label class="check">
+                <input type="checkbox" @bind="form.IsActive" />
+                <span>@T["admin.active"]</span>
+            </label>
+        </section>
+
+        <section class="card card-body stack">
+            <div class="row-between">
+                <h2>@T["section.title"]</h2>
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.Sections.Add(new TemplateSectionForm())">+ @T["section.add"]</button>
+            </div>
+            @for (var i = 0; i < form.Sections.Count; i++)
+            {
+                var section = form.Sections[i];
+                var index = i;
+                <fieldset class="section-edit stack-sm">
+                    <legend class="sr-only">@T["section.title"] @(index + 1)</legend>
+                    <div class="form-grid">
+                        <div class="field wide">
+                            <label for="s-title-@index">@T["section.name"]</label>
+                            <input id="s-title-@index" class="input" maxlength="100" @bind="section.Title" />
+                        </div>
+                        <div class="field">
+                            <label for="s-kind-@index">@T["section.kind"]</label>
+                            <select id="s-kind-@index" class="input" @bind="section.Kind">
+                                <option value="@SectionKind.Notes">@T["section.kind_notes"]</option>
+                                <option value="@SectionKind.Checklist">@T["section.kind_checklist"]</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="s-guidance-@index">@T["section.guidance"]</label>
+                        <input id="s-guidance-@index" class="input" maxlength="300" @bind="section.Guidance" />
+                    </div>
+                    @if (section.Kind == SectionKind.Checklist)
+                    {
+                        <div class="field">
+                            <label for="s-items-@index">@T["section.items"]</label>
+                            <textarea id="s-items-@index" class="input" rows="4" @bind="section.Items"></textarea>
+                            <span class="hint">@T["section.items_hint"]</span>
+                        </div>
+                    }
+                    <div class="row-between">
+                        <label class="check"><input type="checkbox" @bind="section.Required" /> <span>@T["section.required_hint"]</span></label>
+                        <div class="row">
+                            <button type="button" class="btn btn-ghost btn-sm" disabled="@(index == 0)" @onclick="() => Move(index, -1)" aria-label="@T["app.move_up"]">↑</button>
+                            <button type="button" class="btn btn-ghost btn-sm" disabled="@(index == form.Sections.Count - 1)" @onclick="() => Move(index, 1)" aria-label="@T["app.move_down"]">↓</button>
+                            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.Sections.RemoveAt(index)">@T["app.remove"]</button>
+                        </div>
+                    </div>
+                </fieldset>
+            }
+        </section>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">@T["app.save"]</button>
+            <a class="btn btn-ghost" href="/admin/templates">@T["app.cancel"]</a>
+            @if (Id is not null)
+            {
+                @if (confirmDelete)
+                {
+                    <button type="button" class="btn btn-danger ml-auto" @onclick="DeleteAsync">@T["admin.confirm_delete"]</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-danger ml-auto" @onclick="() => confirmDelete = true">@T["admin.delete"]</button>
+                }
+            }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private TemplateForm? form;
+    private List<Team> teams = [];
+    private string? error;
+    private bool notFound;
+    private bool confirmDelete;
+
+    private string Heading => Id is null ? T["admin.templates.new"] : T["admin.templates.edit"];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        teams = await Admin.TeamsAsync();
+        if (Id is { } id)
+        {
+            var template = await Admin.TemplateAsync(id);
+            if (template is null)
+            {
+                notFound = true;
+                return;
+            }
+            form = new TemplateForm
+            {
+                Name = template.Name,
+                Description = template.Description,
+                TeamId = template.TeamId,
+                IsActive = template.IsActive,
+                Sections = [.. template.Sections.OrderBy(s => s.SortOrder).Select(s => new TemplateSectionForm
+                {
+                    Title = s.Title, Kind = s.Kind, Guidance = s.Guidance, Items = s.Items, Required = s.Required,
+                })],
+            };
+        }
+        else
+        {
+            form = new TemplateForm { Sections = [new TemplateSectionForm { Title = T["section.default_title"], Required = true }] };
+        }
+    }
+
+    private void Move(int index, int by)
+    {
+        var section = form!.Sections[index];
+        form.Sections.RemoveAt(index);
+        form.Sections.Insert(index + by, section);
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        try
+        {
+            await Admin.SaveTemplateAsync((await AuthState).User.Actor(), Id, form!);
+            Navigation.NavigateTo("/admin/templates");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            await Admin.DeleteTemplateAsync((await AuthState).User.Actor(), Id!.Value);
+            Navigation.NavigateTo("/admin/templates");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+}

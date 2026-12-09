@@ -1,0 +1,370 @@
+@page "/handovers/{Id:int}"
+@attribute [Authorize]
+@implements IDisposable
+@inject HandoverService Handovers
+@inject HandoverChanges Changes
+
+<PageTitle>@(view?.Handover.Title ?? T["handover.title"]) – @T["app.name"]</PageTitle>
+
+@if (notFound)
+{
+    <div class="error-page stack">
+        <h1>@T["error.not_found.title"]</h1>
+        <p class="muted">@T["error.not_found"]</p>
+        <p><a class="btn btn-primary" href="/">@T["nav.home"]</a></p>
+    </div>
+}
+else if (view is null)
+{
+    <p class="muted">@T["app.loading"]</p>
+}
+else
+{
+    var h = view.Handover;
+    <div class="page-head">
+        <div>
+            <p><a href="/history">← @T["nav.history"]</a></p>
+            <h1>@h.Title</h1>
+            <div class="row mt-half">
+                <span class="@Display.StatusClass(h.Status)">@Display.Status(T, h.Status)</span>
+                @if (h.Priority != Priority.Normal)
+                {
+                    <span class="@Display.PriorityClass(h.Priority)">@Display.Priority(T, h.Priority)</span>
+                }
+                @if (h.IsLocked)
+                {
+                    <span class="badge">🔒 @T["handover.locked"]</span>
+                }
+            </div>
+        </div>
+        <div class="row no-print">
+            @if (view.CanEdit)
+            {
+                <a class="btn btn-primary" href="/handovers/@h.Id/edit">@T["app.edit"]</a>
+            }
+            @if (h.Status != HandoverStatus.Draft)
+            {
+                <a class="btn btn-secondary" href="/reports/handovers/@(h.Id).pdf" download data-enhance-nav="false">@T["report.pdf"]</a>
+            }
+        </div>
+    </div>
+
+    @if (message is not null)
+    {
+        <div class="alert @(ok ? "alert-ok" : "alert-error") mb-1" role="@(ok ? "status" : "alert")">@message</div>
+    }
+
+    <div class="layout-2">
+        <div class="stack">
+            @if (h.Status == HandoverStatus.Acknowledged)
+            {
+                <div class="alert alert-ok" role="status">
+                    <span>@T["handover.acknowledged_by", h.AcknowledgedBy?.Name ?? "–", Display.When(view.Clock, h.AcknowledgedUtc)]
+                        @T["handover.locked_hint"]</span>
+                </div>
+            }
+            else if (h.Status == HandoverStatus.Draft)
+            {
+                <div class="alert alert-info" role="status">@T["handover.draft_hint"]</div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(h.Summary))
+            {
+                <section class="card card-body stack-sm">
+                    <h2>@T["handover.summary"]</h2>
+                    <p class="pre">@h.Summary</p>
+                </section>
+            }
+
+            @foreach (var section in h.Sections.OrderBy(s => s.SortOrder))
+            {
+                <section class="card card-body stack-sm">
+                    <h2>@section.Title</h2>
+                    @if (section.Kind == SectionKind.Notes)
+                    {
+                        @if (string.IsNullOrWhiteSpace(section.Text))
+                        {
+                            <p class="muted">–</p>
+                        }
+                        else
+                        {
+                            <p class="pre">@section.Text</p>
+                        }
+                    }
+                    else
+                    {
+                        <ul class="checklist">
+                            @foreach (var item in Checklist.Parse(section.Checklist))
+                            {
+                                <li class="@(item.Checked ? "is-done" : "is-open")">
+                                    <span aria-hidden="true">@(item.Checked ? "✓" : "○")</span>
+                                    <span>@item.Label</span>
+                                    <span class="sr-only">@(item.Checked ? T["activity.done"] : T["activity.outstanding"])</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            }
+
+            @if (h.Activities.Count > 0)
+            {
+                <section class="card card-body stack-sm">
+                    <h2>@T["activity.title"]</h2>
+                    <div class="activity-columns">
+                        <div>
+                            <h3>@T["activity.completed"] (@h.Activities.Count(a => a.IsDone))</h3>
+                            <ul class="checklist">
+                                @foreach (var activity in h.Activities.Where(a => a.IsDone).OrderBy(a => a.SortOrder))
+                                {
+                                    <li class="is-done"><span aria-hidden="true">✓</span><span>@activity.Text@(activity.Note is { } note ? " – " + note : "")</span></li>
+                                }
+                            </ul>
+                        </div>
+                        <div>
+                            <h3>@T["activity.outstanding"] (@h.Activities.Count(a => !a.IsDone))</h3>
+                            <ul class="checklist">
+                                @foreach (var activity in h.Activities.Where(a => !a.IsDone).OrderBy(a => a.SortOrder))
+                                {
+                                    <li class="is-open"><span aria-hidden="true">○</span><span>@activity.Text@(activity.Note is { } note ? " – " + note : "")</span></li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+            }
+
+            @if (h.FollowUps.Count > 0)
+            {
+                <section class="card" aria-labelledby="followups">
+                    <div class="card-head"><h2 id="followups">@T["followup.title"]</h2></div>
+                    <ul class="card-list">
+                        @foreach (var followUp in HandoverService.SortFollowUps(h.FollowUps))
+                        {
+                            <li class="stack-sm">
+                                <FollowUpItem FollowUp="followUp" ShowHandover="false" />
+                                @if (view.CanWorkOnFollowUps)
+                                {
+                                    <FollowUpActions FollowUp="followUp" Assignees="assignees" OnError="ShowError" OnChanged="ReloadAsync" />
+                                }
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+
+            @if (h.Amendments.Count > 0 || view.CanAmend)
+            {
+                <section class="card" id="amendments" aria-labelledby="amendments-title">
+                    <div class="card-head">
+                        <h2 id="amendments-title">@T["amendment.title"]</h2>
+                    </div>
+                    @if (h.Amendments.Count == 0)
+                    {
+                        <p class="card-body muted small">@T["amendment.none"]</p>
+                    }
+                    else
+                    {
+                        <ul class="card-list">
+                            @foreach (var amendment in h.Amendments.OrderBy(a => a.CreatedUtc))
+                            {
+                                <li class="amendment stack-sm">
+                                    <div class="row-between">
+                                        <strong>@amendment.Reason</strong>
+                                        @if (amendment.AcknowledgedUtc is { } ackUtc)
+                                        {
+                                            <span class="badge badge-ok">@T["amendment.acknowledged_by", amendment.AcknowledgedBy?.Name ?? "–", Display.When(view.Clock, ackUtc)]</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-warn">@T["amendment.waiting"]</span>
+                                        }
+                                    </div>
+                                    <p class="pre">@amendment.Text</p>
+                                    <p class="small muted">@amendment.Author?.Name · @Display.When(view.Clock, amendment.CreatedUtc)</p>
+                                    @if (view.AmendmentsToAcknowledge.Contains(amendment.Id))
+                                    {
+                                        <div><button type="button" class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => AcknowledgeAmendmentAsync(amendment.Id)">✓ @T["amendment.acknowledge"]</button></div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (view.CanAmend)
+                    {
+                        <div class="card-body stack-sm border-top">
+                            <h3>@T["amendment.add"]</h3>
+                            <p class="hint">@T["amendment.hint"]</p>
+                            <div class="field">
+                                <label for="amend-reason">@T["amendment.reason"]</label>
+                                <input id="amend-reason" class="input" @bind="amendReason" maxlength="@Amendment.ReasonMaxLength" />
+                            </div>
+                            <div class="field">
+                                <label for="amend-text">@T["amendment.text"]</label>
+                                <textarea id="amend-text" class="input" rows="3" @bind="amendText" maxlength="@Amendment.TextMaxLength"></textarea>
+                            </div>
+                            <div><button type="button" class="btn btn-secondary" disabled="@busy" @onclick="AmendAsync">@T["amendment.submit"]</button></div>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+
+        <aside class="stack">
+            @if (view.CanAcknowledge)
+            {
+                <section class="card card-body stack-sm ack-box" aria-labelledby="ack-title">
+                    <h2 id="ack-title">@T["ack.title"]</h2>
+                    <p class="small">@T["ack.statement"]</p>
+                    <div class="field">
+                        <label for="ack-note">@T["ack.note"]</label>
+                        <textarea id="ack-note" class="input" rows="2" @bind="ackNote" maxlength="@Handover.NoteMaxLength"></textarea>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" disabled="@busy" @onclick="AcknowledgeAsync">✓ @T["ack.submit"]</button>
+                </section>
+            }
+
+            <section class="card card-body stack-sm">
+                <h2>@T["handover.details"]</h2>
+                <dl class="facts">
+                    <dt>@T["handover.team"]</dt>
+                    <dd>@h.Team.Name@(h.WorkArea is { } area ? " · " + area.Name : "")</dd>
+                    <dt>@T["handover.shift"]</dt>
+                    <dd>@Display.Period(view.Clock, h.ShiftStartUtc, h.ShiftEndUtc)@(h.ShiftLabel is { } label ? " · " + label : "")<br /><span class="hint">@view.Clock.Zone.Id</span></dd>
+                    <dt>@T["handover.author"]</dt>
+                    <dd>@(h.Author?.Name ?? h.SourceName ?? "–")@(h.SourceApp is { } app ? $" ({app})" : "")</dd>
+                    <dt>@T["handover.recipient"]</dt>
+                    <dd>@(h.Recipient?.Name ?? T["handover.recipient_team"])</dd>
+                    @if (h.Template is { } template)
+                    {
+                        <dt>@T["handover.template"]</dt>
+                        <dd>@template.Name</dd>
+                    }
+                    @if (h.SubmittedUtc is { } submitted)
+                    {
+                        <dt>@T["handover.submitted"]</dt>
+                        <dd>@Display.When(view.Clock, submitted)</dd>
+                    }
+                    @if (h.AcknowledgedUtc is { } acknowledged)
+                    {
+                        <dt>@T["handover.acknowledged"]</dt>
+                        <dd>@h.AcknowledgedBy?.Name · @Display.When(view.Clock, acknowledged)</dd>
+                        @if (h.AcknowledgementNote is { } note)
+                        {
+                            <dt>@T["ack.note"]</dt>
+                            <dd class="pre">@note</dd>
+                        }
+                    }
+                </dl>
+            </section>
+
+            <section class="card card-body stack-sm" aria-labelledby="trail-title">
+                <h2 id="trail-title">@T["handover.trail"]</h2>
+                <ol class="timeline">
+                    @foreach (var entry in view.Trail)
+                    {
+                        <li>
+                            <span class="timeline-when">@Display.When(view.Clock, entry.Utc)</span>
+                            <span><strong>@T["audit." + entry.Action]</strong> · @entry.ActorName</span>
+                            @if (entry.Action != AuditActions.HandoverCreated && !string.IsNullOrWhiteSpace(entry.Detail))
+                            {
+                                <span class="small muted">@entry.Detail</span>
+                            }
+                        </li>
+                    }
+                </ol>
+            </section>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private Actor actor = default!;
+    private HandoverView? view;
+    private List<User> assignees = [];
+    private string? message;
+    private bool ok;
+    private bool busy;
+    private bool notFound;
+    private string? ackNote;
+    private string? amendReason;
+    private string? amendText;
+
+    protected override async Task OnInitializedAsync()
+    {
+        actor = (await AuthState).User.Actor();
+        Changes.Changed += OnChanged;
+    }
+
+    protected override async Task OnParametersSetAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        view = await Handovers.GetAsync(actor, Id);
+        notFound = view is null;
+        if (view is not null && view.CanWorkOnFollowUps && assignees.Count == 0)
+        {
+            assignees = await Handovers.AssigneesAsync(view.Handover.TeamId);
+        }
+    }
+
+    private void OnChanged(int handoverId)
+    {
+        if (handoverId == Id || handoverId == 0)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private void ShowError(string text)
+    {
+        ok = false;
+        message = text;
+    }
+
+    private async Task RunAsync(Func<Task> action, string? done)
+    {
+        busy = true;
+        try
+        {
+            await action();
+            ok = true;
+            message = done;
+        }
+        catch (HandoverException e)
+        {
+            ok = false;
+            message = Display.Error(T, e);
+        }
+        finally
+        {
+            busy = false;
+        }
+        await ReloadAsync();
+    }
+
+    private Task AcknowledgeAsync() =>
+        RunAsync(() => Handovers.AcknowledgeAsync(actor, Id, view!.Handover.Version, ackNote), T["ack.done"]);
+
+    private Task AcknowledgeAmendmentAsync(int amendmentId) =>
+        RunAsync(() => Handovers.AcknowledgeAmendmentAsync(actor, amendmentId), T["amendment.acknowledged"]);
+
+    private Task AmendAsync() => RunAsync(async () =>
+    {
+        await Handovers.AmendAsync(actor, Id, amendReason ?? "", amendText ?? "");
+        amendReason = null;
+        amendText = null;
+    }, T["amendment.added"]);
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}

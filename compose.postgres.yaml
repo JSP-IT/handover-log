@@ -1,0 +1,28 @@
+# Use with compose.yaml to store the data in PostgreSQL instead of SQLite:
+#   POSTGRES_PASSWORD=change-me docker compose -f compose.yaml -f compose.postgres.yaml up -d
+services:
+  app:
+    environment:
+      Database__Provider: postgres
+      ConnectionStrings__Default: Host=db;Database=handover_log;Username=handover_log;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: handover_log
+      POSTGRES_USER: handover_log
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U handover_log -d handover_log"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres:
