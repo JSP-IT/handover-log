@@ -1,0 +1,224 @@
+@page "/admin/users/new"
+@page "/admin/users/{Id:int}"
+@attribute [Authorize(Roles = "Admin")]
+@inject AdminService Admin
+@inject NavigationManager Navigation
+@inject SuiteSettings Suite
+
+<PageTitle>@Heading – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p><a href="/admin/users">← @T["nav.users"]</a></p>
+        <h1>@Heading</h1>
+    </div>
+</div>
+
+@if (notFound)
+{
+    <div class="card card-body muted">@T["error.not_found"]</div>
+}
+else if (loaded)
+{
+    <div class="layout-2">
+        <form class="card card-body stack" @onsubmit="SaveAsync">
+            @if (error is not null)
+            {
+                <div class="alert alert-error" role="alert">@error</div>
+            }
+            <div class="form-grid">
+                <div class="field">
+                    <label for="u-name">@T["user.name"]</label>
+                    <input id="u-name" class="input" required maxlength="100" autocomplete="off" @bind="name" />
+                </div>
+                <div class="field">
+                    <label for="u-email">@T["user.email"]</label>
+                    <input id="u-email" type="email" class="input" required maxlength="255" autocomplete="off" @bind="email" />
+                </div>
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="u-role">@T["user.role"]</label>
+                    <select id="u-role" class="input" @bind="role">
+                        @foreach (var r in Enum.GetValues<UserRole>())
+                        {
+                            <option value="@r">@T[$"user.roles.{r}"]</option>
+                        }
+                    </select>
+                    <span class="hint">@T["admin.users.role_hint"]</span>
+                    @if (Suite.Enabled && (!Suite.LocalLogin || linked))
+                    {
+                        <span class="hint">@T["admin.users.role_sso_hint"]</span>
+                    }
+                </div>
+                <div class="field">
+                    <label for="u-locale">@T["user.language"]</label>
+                    <select id="u-locale" class="input" @bind="locale">
+                        @foreach (var language in Text.Languages)
+                        {
+                            <option value="@language">@T[$"language.{language}"]</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <fieldset>
+                <legend>@T["nav.teams"]</legend>
+                <div class="chips">
+                    @foreach (var team in teams)
+                    {
+                        <label class="chip">
+                            <input type="checkbox" checked="@teamIds.Contains(team.Id)" @onchange="e => Toggle(team.Id, (bool)e.Value!)" />
+                            @team.Name
+                        </label>
+                    }
+                </div>
+            </fieldset>
+            @if (Suite.LocalLogin)
+            {
+                <div class="field">
+                    <label for="u-password">@(Id is null ? T["user.password"] : T["admin.users.new_password"])</label>
+                    <input id="u-password" type="password" class="input" autocomplete="new-password" minlength="@AccountService.MinPasswordLength"
+                           required="@(Id is null)" @bind="password" />
+                    <span class="hint">@(Id is null ? T["user.password_hint", AccountService.MinPasswordLength] : T["admin.users.password_hint", AccountService.MinPasswordLength])</span>
+                </div>
+            }
+            <label class="check">
+                <input type="checkbox" @bind="active" />
+                <span>@T["admin.users.active"]<br /><span class="hint">@T["admin.users.active_hint"]</span></span>
+            </label>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">@T["app.save"]</button>
+                <a class="btn btn-ghost" href="/admin/users">@T["app.cancel"]</a>
+            </div>
+        </form>
+
+        @if (Id is not null)
+        {
+            <aside class="stack">
+                <section class="card card-body stack-sm">
+                    <h2>@T["account.data_title"]</h2>
+                    <p class="small muted">@T["admin.users.data_hint"]</p>
+                    <a class="btn btn-secondary" href="@($"/admin/users/{Id}/data.json")" download data-enhance-nav="false">@T["account.data_export"]</a>
+                </section>
+                <section class="card card-body stack-sm">
+                    <h2>@T["admin.users.delete"]</h2>
+                    <p class="small muted">@T["admin.users.delete_hint"]</p>
+                    @if (confirmDelete)
+                    {
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-danger" @onclick="DeleteAsync">@T["admin.confirm_delete"]</button>
+                            <button type="button" class="btn btn-ghost" @onclick="() => confirmDelete = false">@T["app.cancel"]</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-danger" @onclick="() => confirmDelete = true">@T["admin.users.delete"]</button>
+                    }
+                </section>
+            </aside>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private List<Team> teams = [];
+    private HashSet<int> teamIds = [];
+    private string name = "";
+    private string email = "";
+    private UserRole role = UserRole.Employee;
+    private string locale = Text.CurrentLanguage;
+    private string? password;
+    private bool active = true;
+    private bool linked;
+    private bool loaded;
+    private bool notFound;
+    private bool confirmDelete;
+    private string? error;
+
+    private string Heading => Id is null ? T["admin.users.new"] : T["admin.users.edit"];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        teams = await Admin.TeamsAsync();
+        if (Id is { } id)
+        {
+            var user = (await Admin.UsersAsync()).FirstOrDefault(u => u.Id == id);
+            if (user is null)
+            {
+                notFound = true;
+                return;
+            }
+            name = user.Name;
+            email = user.Email;
+            role = user.Role;
+            locale = user.Locale;
+            active = user.IsActive;
+            linked = user.OidcSubject is not null;
+            teamIds = [.. user.Memberships.Select(m => m.TeamId)];
+        }
+        else if (!Suite.LocalLogin)
+        {
+            // People come from single sign-on; they cannot be added here.
+            notFound = true;
+            return;
+        }
+        loaded = true;
+    }
+
+    private void Toggle(int teamId, bool on)
+    {
+        if (on)
+        {
+            teamIds.Add(teamId);
+        }
+        else
+        {
+            teamIds.Remove(teamId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        try
+        {
+            var actor = (await AuthState).User.Actor();
+            await Admin.SaveUserAsync(actor, Id, new UserForm
+            {
+                Name = name,
+                Email = email,
+                Role = role,
+                Locale = locale,
+                IsActive = active,
+                Password = string.IsNullOrEmpty(password) ? null : password,
+                TeamIds = teamIds,
+            }, Suite.LocalLogin);
+            Navigation.NavigateTo("/admin/users");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        error = null;
+        confirmDelete = false;
+        try
+        {
+            await Admin.DeleteUserAsync((await AuthState).User.Actor(), Id!.Value);
+            Navigation.NavigateTo("/admin/users");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+}

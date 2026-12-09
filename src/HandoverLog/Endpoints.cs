@@ -20,7 +20,10 @@ public static class Endpoints
     {
         app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery, SuiteSettings suite) =>
         {
-            await antiforgery.ValidateRequestAsync(context);
+            if (!await antiforgery.IsRequestValidAsync(context))
+            {
+                return Results.BadRequest();
+            }
             // A session from single sign-on also ends at the provider, which then sends the browser back here.
             var idToken = await SingleSignOn.SessionIdTokenAsync(context);
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -32,7 +35,10 @@ public static class Endpoints
 
         app.MapPost("/language", async (HttpContext context, IAntiforgery antiforgery, IDbContextFactory<HandoverDbContext> dbFactory) =>
         {
-            await antiforgery.ValidateRequestAsync(context);
+            if (!await antiforgery.IsRequestValidAsync(context))
+            {
+                return Results.BadRequest();
+            }
             var form = await context.Request.ReadFormAsync();
             var language = Text.Normalize(form["language"]);
             var returnUrl = form["returnUrl"].ToString();

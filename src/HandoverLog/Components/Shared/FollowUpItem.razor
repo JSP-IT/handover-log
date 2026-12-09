@@ -1,0 +1,63 @@
+@* One follow-up in a list: what, from which handover, for whom and by when, with an optional "Done" button. *@
+@inject SettingsService Settings
+
+<div class="fu-item @(Overdue ? "fu-overdue" : "")">
+    <div class="fu-main">
+        <div class="fu-title">
+            @if (FollowUp.Status != FollowUpStatus.Open)
+            {
+                <span class="@Display.FollowUpClass(FollowUp.Status)">@Display.FollowUpStatus(T, FollowUp.Status)</span>
+            }
+            <strong>@FollowUp.Title</strong>
+        </div>
+        <div class="ho-meta">
+            @if (ShowHandover && FollowUp.Handover is { } handover)
+            {
+                <a href="/handovers/@handover.Id">@handover.Title</a>
+                <span>@handover.Team?.Name</span>
+            }
+            <span>@(FollowUp.Assignee?.Name ?? T["followup.unassigned"])</span>
+            @if (FollowUp.DueDate is { } due)
+            {
+                <span class="@(Overdue ? "text-busy" : "")">@T["followup.due_on", Formats.Date(due)]@(Overdue ? " · " + T["followup.overdue"] : "")</span>
+            }
+            @if (FollowUp.CompletedUtc is { } completed && FollowUp.Status != FollowUpStatus.Open)
+            {
+                <span>@(FollowUp.CompletedBy?.Name) · @Display.When(Clock, completed)</span>
+            }
+        </div>
+        @if (!string.IsNullOrWhiteSpace(FollowUp.Detail))
+        {
+            <p class="small pre">@FollowUp.Detail</p>
+        }
+        @if (!string.IsNullOrWhiteSpace(FollowUp.CompletionNote))
+        {
+            <p class="small muted pre">@FollowUp.CompletionNote</p>
+        }
+    </div>
+    <div class="ho-badges">
+        @if (FollowUp.Priority != Priority.Normal)
+        {
+            <span class="@Display.PriorityClass(FollowUp.Priority)">@Display.Priority(T, FollowUp.Priority)</span>
+        }
+        @if (OnComplete.HasDelegate && FollowUp.Status == FollowUpStatus.Open)
+        {
+            <button type="button" class="btn btn-secondary btn-sm" @onclick="() => OnComplete.InvokeAsync(FollowUp)">✓ @T["followup.complete"]</button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public FollowUp FollowUp { get; set; } = default!;
+
+    [Parameter]
+    public bool ShowHandover { get; set; } = true;
+
+    [Parameter]
+    public EventCallback<FollowUp> OnComplete { get; set; }
+
+    private ZoneClock Clock => Settings.ClockFor(FollowUp.Handover?.Team);
+
+    private bool Overdue => Display.Overdue(FollowUp, Clock);
+}

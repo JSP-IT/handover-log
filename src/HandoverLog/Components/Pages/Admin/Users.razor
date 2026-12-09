@@ -1,0 +1,71 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject AdminService Admin
+@inject SettingsService Settings
+@inject SuiteSettings Suite
+
+<PageTitle>@T["nav.users"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.users"]</h1>
+        <p>@T["admin.users.subtitle"]</p>
+        @if (!Suite.LocalLogin)
+        {
+            <p class="small">@T["admin.users.sso_managed"]</p>
+        }
+    </div>
+    @if (Suite.LocalLogin)
+    {
+        <a class="btn btn-primary" href="/admin/users/new">+ @T["admin.users.new"]</a>
+    }
+</div>
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">@T["user.name"]</th>
+                    <th scope="col">@T["user.email"]</th>
+                    <th scope="col">@T["user.role"]</th>
+                    <th scope="col">@T["nav.teams"]</th>
+                    <th scope="col">@T["admin.users.last_login"]</th>
+                    <th scope="col">@T["admin.status"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in users)
+                {
+                    <tr>
+                        <td><a href="@($"/admin/users/{u.Id}")"><strong>@u.Name</strong></a></td>
+                        <td>@u.Email</td>
+                        <td>@T[$"user.roles.{u.Role}"]</td>
+                        <td class="small">@string.Join(", ", u.Memberships.Select(m => m.Team.Name).Order())</td>
+                        <td class="small nowrap">@(u.LastLoginUtc is { } at ? Formats.Date(Settings.Clock.LocalDate(at)) : "–")</td>
+                        <td>
+                            @if (!u.IsActive)
+                            {
+                                <span class="badge">@T["admin.inactive"]</span>
+                            }
+                            else if (u.LockedUntilUtc > Settings.Clock.UtcNow)
+                            {
+                                <span class="badge badge-warn">@T["admin.users.locked"]</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-ok">@T["admin.active"]</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private List<User> users = [];
+
+    protected override async Task OnInitializedAsync() => users = await Admin.UsersAsync();
+}

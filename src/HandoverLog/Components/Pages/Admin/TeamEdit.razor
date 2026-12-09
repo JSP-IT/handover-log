@@ -1,0 +1,193 @@
+@page "/admin/teams/new"
+@page "/admin/teams/{Id:int}"
+@inject AdminService Admin
+@inject SettingsService Settings
+@inject NavigationManager Navigation
+
+<PageTitle>@Heading – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <p><a href="/admin/teams">← @T["nav.teams"]</a></p>
+        <h1>@Heading</h1>
+    </div>
+</div>
+
+@if (notFound)
+{
+    <div class="card card-body muted">@T["error.not_found"]</div>
+}
+else if (form is not null)
+{
+    <div class="layout-2">
+        <form class="card card-body stack" @onsubmit="SaveAsync">
+            @if (error is not null)
+            {
+                <div class="alert alert-error" role="alert">@error</div>
+            }
+            <div class="field">
+                <label for="t-name">@T["admin.name"]</label>
+                <input id="t-name" class="input" required maxlength="100" @bind="form.Name" />
+            </div>
+            <div class="field">
+                <label for="t-description">@T["admin.description"]</label>
+                <textarea id="t-description" class="input" rows="2" maxlength="500" @bind="form.Description"></textarea>
+            </div>
+            <div class="field">
+                <label for="t-zone">@T["admin.teams.time_zone"]</label>
+                <select id="t-zone" class="input" @bind="form.TimeZoneId">
+                    <option value="">@T["admin.teams.organisation_zone"] (@Settings.Current.Settings.TimeZoneId)</option>
+                    @foreach (var zone in zones)
+                    {
+                        <option value="@zone">@zone</option>
+                    }
+                </select>
+                <span class="hint">@T["admin.teams.time_zone_hint"]</span>
+            </div>
+
+            <fieldset class="stack-sm">
+                <legend>@T["admin.teams.work_areas"]</legend>
+                <p class="hint">@T["admin.teams.work_areas_hint"]</p>
+                @for (var i = 0; i < form.WorkAreas.Count; i++)
+                {
+                    var area = form.WorkAreas[i];
+                    var index = i;
+                    <div class="row-edit">
+                        <input class="input grow" aria-label="@T["admin.name"]" placeholder="@T["admin.name"]" maxlength="100" @bind="area.Name" />
+                        <label class="check"><input type="checkbox" @bind="area.IsActive" /> <span>@T["admin.active"]</span></label>
+                        @if (area.Id is null)
+                        {
+                            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.WorkAreas.RemoveAt(index)">@T["app.remove"]</button>
+                        }
+                    </div>
+                }
+                <div><button type="button" class="btn btn-ghost btn-sm" @onclick="() => form.WorkAreas.Add(new WorkAreaForm())">+ @T["admin.teams.add_area"]</button></div>
+            </fieldset>
+
+            <fieldset class="stack-sm">
+                <legend>@T["admin.teams.members"]</legend>
+                <div class="chips">
+                    @foreach (var user in users.Where(u => u.IsActive || form.MemberIds.Contains(u.Id)))
+                    {
+                        <label class="chip">
+                            <input type="checkbox" checked="@form.MemberIds.Contains(user.Id)" @onchange="e => Toggle(user.Id, (bool)e.Value!)" />
+                            @user.Name
+                        </label>
+                    }
+                </div>
+            </fieldset>
+
+            <label class="check">
+                <input type="checkbox" @bind="form.IsActive" />
+                <span>@T["admin.active"]<br /><span class="hint">@T["admin.teams.active_hint"]</span></span>
+            </label>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">@T["app.save"]</button>
+                <a class="btn btn-ghost" href="/admin/teams">@T["app.cancel"]</a>
+            </div>
+        </form>
+
+        @if (Id is not null)
+        {
+            <aside class="stack">
+                <section class="card card-body stack-sm">
+                    <h2>@T["admin.delete"]</h2>
+                    <p class="small muted">@T["admin.teams.delete_hint"]</p>
+                    @if (confirmDelete)
+                    {
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-danger" @onclick="DeleteAsync">@T["admin.confirm_delete"]</button>
+                            <button type="button" class="btn btn-ghost" @onclick="() => confirmDelete = false">@T["app.cancel"]</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-danger" @onclick="() => confirmDelete = true">@T["admin.delete"]</button>
+                    }
+                </section>
+            </aside>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private TeamForm? form;
+    private List<User> users = [];
+    private List<string> zones = [];
+    private string? error;
+    private bool notFound;
+    private bool confirmDelete;
+
+    private string Heading => Id is null ? T["admin.teams.new"] : T["admin.teams.edit"];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        users = await Admin.UsersAsync();
+        zones = Display.TimeZones(Settings.Current.Settings.TimeZoneId);
+        if (Id is { } id)
+        {
+            var team = await Admin.TeamAsync(id);
+            if (team is null)
+            {
+                notFound = true;
+                return;
+            }
+            form = new TeamForm
+            {
+                Name = team.Name,
+                Description = team.Description,
+                TimeZoneId = team.TimeZoneId,
+                IsActive = team.IsActive,
+                MemberIds = [.. team.Members.Select(m => m.UserId)],
+                WorkAreas = [.. team.WorkAreas.OrderBy(a => a.Name).Select(a => new WorkAreaForm { Id = a.Id, Name = a.Name, Description = a.Description, IsActive = a.IsActive })],
+            };
+        }
+        else
+        {
+            form = new TeamForm();
+        }
+    }
+
+    private void Toggle(int userId, bool on)
+    {
+        form!.MemberIds.Remove(userId);
+        if (on)
+        {
+            form.MemberIds.Add(userId);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        try
+        {
+            await Admin.SaveTeamAsync((await AuthState).User.Actor(), Id, form!);
+            Navigation.NavigateTo("/admin/teams");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        confirmDelete = false;
+        try
+        {
+            await Admin.DeleteTeamAsync((await AuthState).User.Actor(), Id!.Value);
+            Navigation.NavigateTo("/admin/teams");
+        }
+        catch (HandoverException e)
+        {
+            error = Display.Error(T, e);
+        }
+    }
+}

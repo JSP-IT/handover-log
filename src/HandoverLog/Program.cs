@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using HandoverLog;
 using HandoverLog.Auth;
+using HandoverLog.Components;
 using HandoverLog.Data;
 using HandoverLog.Email;
 using HandoverLog.Handovers;
@@ -9,6 +10,7 @@ using HandoverLog.Localization;
 using HandoverLog.Suite;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -26,6 +28,7 @@ var suite = SuiteSettings.Load(config);
 var secureCookies = config.GetValue("Security:SecureCookies", false);
 var trustedNetworks = TrustedNetworks.Read(config);
 
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddHandoverDatabase(config);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<SettingsService>();
@@ -86,6 +89,8 @@ if (suite.Enabled)
     authentication.AddSingleSignOn(suite, secureCookies);
 }
 builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingAuthStateProvider>();
 
 var signInLimit = config.GetValue("Security:SignInAttemptsPerMinute", 10);
 builder.Services.AddRateLimiter(options =>
@@ -163,9 +168,11 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.UseAntiforgery();
 
+app.MapStaticAssets();
 app.MapHealthChecks("/health");
 Endpoints.Map(app);
 app.MapSingleSignOn();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.RunAsync();
 return 0;

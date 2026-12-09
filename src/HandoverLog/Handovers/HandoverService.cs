@@ -79,6 +79,15 @@ public sealed class HandoverService(
             .OrderBy(u => u.Name).ToListAsync(ct);
     }
 
+    /// <summary>The people who can get a follow-up of a team: its active members, and active supervisors and administrators.</summary>
+    public async Task<List<User>> AssigneesAsync(int teamId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && (u.Role >= UserRole.Supervisor || u.Memberships.Any(m => m.TeamId == teamId)))
+            .OrderBy(u => u.Name).ToListAsync(ct);
+    }
+
     /// <summary>The active templates for a team: its own and those for every team.</summary>
     public async Task<List<HandoverTemplate>> TemplatesAsync(int teamId, CancellationToken ct = default)
     {

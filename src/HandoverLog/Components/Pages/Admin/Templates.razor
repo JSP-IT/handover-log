@@ -1,0 +1,44 @@
+@page "/admin/templates"
+@inject AdminService Admin
+
+<PageTitle>@T["nav.templates"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.templates"]</h1>
+        <p>@T["admin.templates.subtitle"]</p>
+    </div>
+    <a class="btn btn-primary" href="/admin/templates/new">+ @T["admin.templates.new"]</a>
+</div>
+
+<section class="card">
+    @if (templates.Count == 0)
+    {
+        <p class="card-body muted">@T["admin.templates.none"]</p>
+    }
+    else
+    {
+        <ul class="card-list">
+            @foreach (var template in templates)
+            {
+                <li class="list-item">
+                    <div>
+                        <a href="/admin/templates/@template.Id"><strong>@template.Name</strong></a>
+                        <div class="small muted">@(template.Team?.Name ?? T["admin.templates.all_teams"]) · @T["admin.templates.sections_count", template.Sections.Count]</div>
+                        @if (template.Description is { } description)
+                        {
+                            <div class="small">@description</div>
+                        }
+                    </div>
+                    <span class="badge @(template.IsActive ? "badge-ok" : "")">@(template.IsActive ? T["admin.active"] : T["admin.inactive"])</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private List<HandoverTemplate> templates = [];
+
+    protected override async Task OnInitializedAsync() => templates = await Admin.TemplatesAsync();
+}

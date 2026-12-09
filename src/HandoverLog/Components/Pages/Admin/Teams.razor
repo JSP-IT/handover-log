@@ -1,0 +1,53 @@
+@page "/admin/teams"
+@inject AdminService Admin
+
+<PageTitle>@T["nav.teams"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["nav.teams"]</h1>
+        <p>@T["admin.teams.subtitle"]</p>
+    </div>
+    <a class="btn btn-primary" href="/admin/teams/new">+ @T["admin.teams.new"]</a>
+</div>
+
+<section class="card">
+    @if (teams.Count == 0)
+    {
+        <p class="card-body muted">@T["admin.teams.none"]</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th scope="col">@T["admin.name"]</th>
+                        <th scope="col">@T["admin.teams.work_areas"]</th>
+                        <th scope="col">@T["admin.teams.members"]</th>
+                        <th scope="col">@T["admin.teams.time_zone"]</th>
+                        <th scope="col">@T["admin.status"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var team in teams)
+                    {
+                        <tr>
+                            <td><a href="/admin/teams/@team.Id"><strong>@team.Name</strong></a><div class="small muted">@team.Description</div></td>
+                            <td>@string.Join(", ", team.WorkAreas.Where(a => a.IsActive).OrderBy(a => a.Name).Select(a => a.Name))</td>
+                            <td>@team.Members.Count</td>
+                            <td class="small">@(team.TimeZoneId ?? T["admin.teams.organisation_zone"])</td>
+                            <td><span class="badge @(team.IsActive ? "badge-ok" : "")">@(team.IsActive ? T["admin.active"] : T["admin.inactive"])</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private List<Team> teams = [];
+
+    protected override async Task OnInitializedAsync() => teams = await Admin.TeamsAsync();
+}

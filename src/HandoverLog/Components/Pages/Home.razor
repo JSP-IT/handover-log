@@ -1,0 +1,193 @@
+@page "/"
+@attribute [Authorize]
+@implements IDisposable
+@inject HandoverService Handovers
+@inject HandoverChanges Changes
+
+<PageTitle>@T["inbox.title"] – @T["app.name"]</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@T["inbox.title"]</h1>
+        <p>@T["inbox.subtitle"]</p>
+    </div>
+    <a class="btn btn-primary" href="/handovers/new">+ @T["handover.new"]</a>
+</div>
+
+@if (message is not null)
+{
+    <div class="alert alert-error mb-1" role="alert">@message</div>
+}
+
+@if (inbox is null)
+{
+    <p class="muted">@T["app.loading"]</p>
+}
+else
+{
+    <div class="layout-2">
+        <div class="stack">
+            <section class="card" aria-labelledby="to-ack">
+                <div class="card-head">
+                    <h2 id="to-ack">@T["inbox.to_acknowledge"]</h2>
+                    <span class="badge @(ToAcknowledge > 0 ? "badge-warn" : "")">@ToAcknowledge</span>
+                </div>
+                @if (ToAcknowledge == 0)
+                {
+                    <p class="card-body muted">@T["inbox.nothing_to_acknowledge"]</p>
+                }
+                else
+                {
+                    <ul class="card-list">
+                        @foreach (var handover in inbox.ToAcknowledge)
+                        {
+                            <li><HandoverItem Handover="handover" ShowStatus="false" /></li>
+                        }
+                        @foreach (var amendment in inbox.AmendmentsToAcknowledge)
+                        {
+                            <li>
+                                <div class="ho-item ho-amendment">
+                                    <div class="ho-main">
+                                        <a class="ho-title" href="/handovers/@amendment.HandoverId#amendments">@T["inbox.amendment_to", amendment.Handover.Title]</a>
+                                        <div class="ho-meta">
+                                            <span>@amendment.Handover.Team.Name</span>
+                                            <span>@amendment.Author?.Name · @Display.When(Settings.ClockFor(amendment.Handover.Team), amendment.CreatedUtc)</span>
+                                            <span>@amendment.Reason</span>
+                                        </div>
+                                    </div>
+                                    <div class="ho-badges"><span class="badge badge-warn">@T["amendment.badge"]</span></div>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="card" aria-labelledby="my-followups">
+                <div class="card-head">
+                    <h2 id="my-followups">@T["inbox.my_followups"]</h2>
+                    <a href="/follow-ups">@T["app.all"]</a>
+                </div>
+                @if (inbox.MyFollowUps.Count == 0)
+                {
+                    <p class="card-body muted">@T["inbox.no_followups"]</p>
+                }
+                else
+                {
+                    <ul class="card-list">
+                        @foreach (var followUp in inbox.MyFollowUps)
+                        {
+                            <li><FollowUpItem FollowUp="followUp" OnComplete="CompleteAsync" /></li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="card" aria-labelledby="recent">
+                <div class="card-head">
+                    <h2 id="recent">@T["inbox.recent"]</h2>
+                    <a href="/history">@T["nav.history"]</a>
+                </div>
+                @if (inbox.Recent.Count == 0)
+                {
+                    <p class="card-body muted">@T["inbox.no_recent"]</p>
+                }
+                else
+                {
+                    <ul class="card-list">
+                        @foreach (var handover in inbox.Recent)
+                        {
+                            <li><HandoverItem Handover="handover" /></li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+
+        <aside class="stack">
+            <section class="card" aria-labelledby="drafts">
+                <div class="card-head"><h2 id="drafts">@T["inbox.drafts"]</h2></div>
+                @if (inbox.Drafts.Count == 0)
+                {
+                    <p class="card-body muted small">@T["inbox.no_drafts"]</p>
+                }
+                else
+                {
+                    <ul class="card-list">
+                        @foreach (var draft in inbox.Drafts)
+                        {
+                            <li>
+                                <a href="/handovers/@draft.Id/edit">@draft.Title</a>
+                                <div class="small muted">@draft.Team.Name · @Display.When(Settings.ClockFor(draft.Team), draft.UpdatedUtc)</div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="card" aria-labelledby="team-followups">
+                <div class="card-head"><h2 id="team-followups">@T["inbox.team_followups"]</h2></div>
+                @if (inbox.TeamFollowUps.Count == 0)
+                {
+                    <p class="card-body muted small">@T["inbox.no_team_followups"]</p>
+                }
+                else
+                {
+                    <ul class="card-list">
+                        @foreach (var followUp in inbox.TeamFollowUps.Take(10))
+                        {
+                            <li><FollowUpItem FollowUp="followUp" /></li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <p class="small muted">@T["app.not_certified"]</p>
+        </aside>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    [Inject]
+    private SettingsService Settings { get; set; } = default!;
+
+    private Actor actor = default!;
+    private Inbox? inbox;
+    private string? message;
+
+    private int ToAcknowledge => (inbox?.ToAcknowledge.Count ?? 0) + (inbox?.AmendmentsToAcknowledge.Count ?? 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        actor = (await AuthState).User.Actor();
+        Changes.Changed += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => inbox = await Handovers.InboxAsync(actor);
+
+    private void OnChanged(int handoverId) => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task CompleteAsync(FollowUp followUp)
+    {
+        try
+        {
+            await Handovers.CompleteFollowUpAsync(actor, followUp.Id, null);
+            message = null;
+        }
+        catch (HandoverException e)
+        {
+            message = Display.Error(T, e);
+        }
+        await LoadAsync();
+    }
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}
