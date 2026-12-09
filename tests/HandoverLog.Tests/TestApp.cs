@@ -109,7 +109,11 @@ public sealed class TestApp : IAsyncDisposable
             var server = Environment.GetEnvironmentVariable("HL_TEST_POSTGRES")
                 ?? throw new InvalidOperationException("Set HL_TEST_POSTGRES to a PostgreSQL connection string.");
             values["Database:Provider"] = "postgres";
-            values["ConnectionStrings:Default"] = new NpgsqlConnectionStringBuilder(server) { Database = $"hl_test_{Guid.NewGuid():N}" }.ConnectionString;
+            var builder = new NpgsqlConnectionStringBuilder(server) { Database = $"hl_test_{Guid.NewGuid():N}" };
+            // The test classes create their databases at the same time, which can keep a busy server from answering a
+            // new connection within the default 15 seconds.
+            builder.Timeout = Math.Max(builder.Timeout, 60);
+            values["ConnectionStrings:Default"] = builder.ConnectionString;
         }
         else
         {
