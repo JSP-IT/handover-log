@@ -1,3 +1,416 @@
 # Handover Log
 
-Shift and responsibility handovers for small businesses. Work in progress.
+[![CI](https://github.com/JSP-IT/handover-log/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JSP-IT/handover-log/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/JSP-IT/handover-log)](https://github.com/JSP-IT/handover-log/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)
+![Blazor](https://img.shields.io/badge/Blazor-Server-512bd4)
+
+> **Part of [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite)**: JSP-IT business apps as one self-hosted suite, with single sign-on, a shared dashboard and one Docker Compose setup. Handover Log also works on its own, as described below.
+
+A self-hosted application for **shift and responsibility handovers** in small businesses (in Finnish:
+**Vuoronvaihto**). The person ending a shift writes down the situation, what was **done and what is still open**,
+and the **follow-ups** someone has to take care of, on a structured template. The next shift **acknowledges** it
+explicitly, and from then on the handover is **locked**: corrections are added as documented **amendments**, and
+everything is kept in a **searchable history** with an **audit trail**. PDF and CSV reports, optional email,
+Finnish and English.
+
+Handover Log records handovers between shifts; it does not plan the shifts themselves. Runs on your own server
+with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
+
+![Inbox: a handover waiting for acknowledgement, the person's follow-ups and the team's latest shifts](docs/screenshots/home.png)
+
+> **Status: v0.1.0 (candidate).** The complete handover workflow, templates, follow-ups, amendments, history,
+> reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints, and a versioned integration API
+> with webhooks. See the [changelog](CHANGELOG.md).
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [What it is not](#what-it-is-not)
+- [Quick start](#quick-start)
+- [How a handover works](#how-a-handover-works)
+- [Roles](#roles)
+- [Time zones](#time-zones)
+- [Configuration](#configuration)
+- [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
+- [Integration API and webhooks](#integration-api-and-webhooks)
+- [Privacy and retention](#privacy-and-retention)
+- [Security](#security)
+- [Backup and restore](#backup-and-restore)
+- [Architecture](#architecture)
+- [Development](#development)
+- [License](#license)
+
+## Features
+
+- **Teams and work areas:** each team (reception, warehouse, facilities, …) has its members, its own time zone if
+  needed, and work areas such as "Cold storage" or "Lobby".
+- **Structured templates:** sections of free text or checklists, with guidance for the writer and required
+  sections, for every team or for one team. A handover keeps the sections it was written with, even when the
+  template changes later.
+- **Done and outstanding:** activities marked done or still open, side by side, and **priorities** (normal, high,
+  urgent) and **status** (draft, awaiting acknowledgement, acknowledged) shown everywhere as clear badges.
+- **Follow-ups:** responsibilities with a person, a priority and a due date, which the team marks done, reassigns
+  or cancels. Overdue ones stand out; each person sees their own on the inbox.
+- **Explicit acknowledgement:** the recipient (or any member of the team) confirms "I have read it and take over",
+  with an optional note. The acknowledgement records the person and the time, and is refused if the handover
+  changed after it was opened.
+- **No silent changes:** an acknowledged handover cannot be edited, not even by an administrator or directly in the
+  database (triggers refuse it). Corrections are **amendments** with a reason, shown with the original and
+  acknowledged on their own.
+- **History and search:** every handover in order, the latest shift first, filtered by team, work area, status,
+  priority, dates, open follow-ups and words.
+- **Reports:** a PDF of one handover or of a filtered list, and CSV files of handovers and follow-ups (in Finnish
+  with semicolons, in English with commas, so that spreadsheets open them as columns).
+- **Email (optional):** a submitted handover to its recipient or team, the acknowledgement to the author, an
+  amendment to the person who acknowledged, and an assigned follow-up to its person. Each user can turn them off.
+- **Audit trail:** every change with its time and person; it cannot be edited.
+- **Integrations:** a versioned API (`/api/v1`, OpenAPI 3.1) for checklist apps and business calendars, and signed
+  webhook events; single sign-on (OpenID Connect) and the JSP-IT Business Suite dashboard endpoints.
+- **Privacy:** minimal personal data, configurable retention periods, per-person data export.
+- **Finnish and English**, responsive on phones, tablets and desktops, keyboard and screen reader friendly.
+- **Light and dark:** follows the device's setting; printed pages, PDFs and emails stay light.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![A handover awaiting acknowledgement: sections, checklist, done and outstanding activities, follow-ups and the acknowledgement box](docs/screenshots/handover-acknowledge.png) | ![An acknowledged, locked handover with an amendment waiting for acknowledgement](docs/screenshots/handover-amended.png) |
+| **Acknowledging** a handover | A **locked** handover with an **amendment** |
+| ![The new handover form with the warehouse template's sections and checklist](docs/screenshots/handover-new.png) | ![History search for "pallet" with status and priority badges](docs/screenshots/history.png) |
+| **Writing** a handover from a template | **History** and search |
+| ![Follow-ups of every team, overdue ones first](docs/screenshots/follow-ups.png) | ![Editing a template: text and checklist sections](docs/screenshots/admin-template.png) |
+| **Follow-ups** | **Templates** (supervisors) |
+| ![Audit log](docs/screenshots/admin-audit.png) | ![Integrations: API keys and webhooks](docs/screenshots/admin-integrations.png) |
+| **Audit log** (administrators) | **Integrations** (administrators) |
+| ![Dark theme: inbox](docs/screenshots/home-dark.png) | ![Dark theme: a handover to acknowledge](docs/screenshots/handover-dark.png) |
+| **Dark theme**: inbox | **Dark theme**: acknowledging |
+| ![Finnish user interface: inbox](docs/screenshots/home-fi.png) | ![Finnish user interface: a handover with an amendment](docs/screenshots/handover-fi.png) |
+| **Finnish**: inbox | **Finnish**: a locked handover |
+
+<img src="docs/screenshots/mobile-handover.png" alt="A handover on a phone" width="300"> <img src="docs/screenshots/follow-ups-fi-dark.png" alt="Follow-ups in Finnish in the dark theme" width="520">
+
+## What it is not
+
+Handover Log is a general record-keeping tool for ordinary business shifts: reception, warehouse, facilities,
+cleaning, IT support and the like. It is **not a certified industrial safety, emergency or medical handover
+system**, and it is not designed, tested or approved for patient handovers, process safety, alarm handling or any
+use where a missing or late record could endanger people. Use the systems and procedures that your sector
+requires for those.
+
+It also does not plan shifts, track working hours or replace a ticketing system: it records what one shift hands
+over to the next.
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+git clone https://github.com/JSP-IT/handover-log.git
+cd handover-log
+docker compose up -d
+```
+
+Open http://localhost:8080. On the first visit the application asks you to create the administrator account. Then
+add teams and their work areas under **Administration → Teams**, people under **Users**, and adjust the
+templates under **Templates**.
+
+The database (`handover-log.db`) and the keys that protect the sign-in cookies and the webhook secrets are stored in
+the `data` volume. The container runs as a non-root user in a minimal ("chiseled") image without a shell, and has a
+health check.
+
+Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
+`ghcr.io/jsp-it/handover-log:<version>` (for example `0.1.0`, or `0.1` for the latest 0.1 release).
+
+To use PostgreSQL instead of SQLite:
+
+```bash
+POSTGRES_PASSWORD=change-me docker compose -f compose.yaml -f compose.postgres.yaml up -d
+```
+
+### Sample data
+
+To try the application with fictional data, start it with `SAMPLE_DATA=true`:
+
+```bash
+SAMPLE_DATA=true DEFAULT_LANGUAGE=en docker compose up -d
+```
+
+This adds three teams (Reception, Warehouse and Facilities) with work areas, two templates, an administrator, a
+supervisor, six employees and a week of handovers: acknowledged ones, ones waiting for acknowledgement, open and
+overdue follow-ups, a draft of the shift in progress and two amendments. Sign in as `admin@example.com`,
+`supervisor@example.com` or `oliver@example.com` (a warehouse employee with a handover to acknowledge) with the
+password `demo-password`. The sample data is added only to an empty database; never enable it in production.
+
+### From a release
+
+Every [release](https://github.com/JSP-IT/handover-log/releases) has self-contained packages for Linux (x64 and
+Arm64), Windows (x64) and macOS (Apple silicon). They include the .NET runtime, so nothing else needs to be
+installed. Check the download against `SHA256SUMS`, unpack it and run:
+
+```bash
+./HandoverLog --urls http://0.0.0.0:8080       # Windows: HandoverLog.exe --urls http://0.0.0.0:8080
+```
+
+The SQLite database is created in the working directory. Put the application behind a reverse proxy (Caddy, nginx,
+IIS) that terminates HTTPS, and see [Configuration](#configuration). On Linux, the system ICU library (`libicu`) is
+needed for the Finnish formats; it is installed on most distributions.
+
+### From source
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download), exactly the version in `global.json`.
+
+```bash
+dotnet run --project src/HandoverLog        # Development settings, with the sample data
+```
+
+## How a handover works
+
+1. **Write.** *New handover* opens the team's template with the shift already filled in (it ended at the last
+   quarter hour and lasted eight hours). Fill in the sections, tick the checklist, list what was done and what is
+   still open, and add follow-ups with a person and a due date. Choose a **recipient**, or leave it to the whole
+   team. *Save draft* keeps it to yourself; *Submit for acknowledgement* hands it over. Until it is acknowledged,
+   the author can still correct it; every change is recorded.
+2. **Acknowledge.** The handover appears in the recipient's (or the team's) inbox, and optionally in their email.
+   They read it and press **I have read it and take over**, with an optional note. If the author changed the
+   handover after it was opened, the acknowledgement is refused, so that nobody acknowledges a text they have not
+   seen; if two people acknowledge at the same moment, one acknowledgement counts.
+3. **Locked.** From now on the handover cannot be changed. If something was wrong or missing, the author (or a
+   supervisor) adds an **amendment** with a reason; the original stays as it was, and the amendment waits for its
+   own acknowledgement.
+4. **Follow up.** Follow-ups live on after the handover: the team marks them done (with a note), reassigns them or
+   cancels them, on the inbox, the handover or the *Follow-ups* page.
+5. **Find it again.** *History* searches every handover; *Download PDF* and *Download CSV* give the same list as a
+   report. The audit log shows every step with its time and person.
+
+## Roles
+
+| | Employee | Supervisor | Administrator |
+| --- | --- | --- | --- |
+| Write handovers for own teams; edit own until acknowledged | ✓ | ✓ (every team) | ✓ (every team) |
+| Acknowledge handovers of own team (or addressed to them) | ✓ | ✓ (any) | ✓ (any) |
+| See handovers and follow-ups | Own teams | Every team | Every team |
+| Amend an acknowledged handover | Own | Any | Any |
+| Work on follow-ups | Own teams' | Any | Any |
+| Reports (PDF, CSV) | What they see | ✓ | ✓ |
+| Manage teams, work areas and templates | | ✓ | ✓ |
+| Manage users and settings, see the audit log, manage integrations | | | ✓ |
+
+Nobody acknowledges their own handover. The rules are checked on the server for every action, not only hidden in
+the user interface. An administrator cannot remove their own administrator rights, and the last active
+administrator cannot be removed. Changing a user's role or deactivating them ends their sessions. With single
+sign-on, the provider decides the roles; see [below](#single-sign-on-and-jsp-it-business-suite).
+
+## Time zones
+
+The organisation has a time zone (default `Europe/Helsinki`, in *Settings*), and a team can have its own, for
+example a support team in another country. Shift times are entered and shown in the team's zone and stored in UTC;
+reports and emails show them in the same zone. Daylight-saving changes are handled explicitly: a night shift
+across the change lasts the hours it really lasted, a time that does not exist (03:00–03:59 on the last Sunday of
+March in Finland) is refused, and a time that happens twice means its first occurrence. The integration API uses
+UTC.
+
+## Configuration
+
+Settings come from `appsettings.json` or environment variables (`__` separates the levels, for example
+`ConnectionStrings__Default`). The Compose file maps the most common ones to short variable names.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Database__Provider` | `sqlite` | `sqlite` or `postgres`. |
+| `ConnectionStrings__Default` | `Data Source=handover-log.db` | SQLite file (`/data/handover-log.db` in Docker), or a PostgreSQL connection string such as `Host=db;Database=handover_log;Username=…;Password=…`. |
+| `Database__Migrate` | `true` | Apply database migrations at startup. |
+| `App__DefaultLanguage` | `fi` | Language before sign-in and for new users: `fi` or `en`. |
+| `Seed__SampleData` | `false` | Add the fictional sample data to an empty database. |
+| `Security__SecureCookies` | `false` | Set to `true` when the application is served over HTTPS. |
+| `Security__SessionMinutes` | `480` | Sign-in session length (sliding). |
+| `Security__SignInAttemptsPerMinute` | `10` | Sign-in and setup form posts allowed per minute from one IP address. |
+| `Security__TrustedProxies` | | Comma-separated IP addresses of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted. |
+| `Security__TrustedNetworks` | | Comma-separated address ranges (CIDR) of trusted reverse proxies, for example `172.16.0.0/12` for a container network. |
+| `DataProtection__KeysPath` | (`/data/keys` in Docker) | Where the keys that protect the cookies and the webhook secrets are kept. Must persist across restarts. |
+| `Webhooks__AllowPrivateNetworks` | `false` | Allow webhook endpoints in private networks (10/8, 172.16/12, 192.168/16, …), for a receiver inside your own network. Loopback and link-local addresses stay refused. |
+| `Email__Host`, `Email__Port` | , `587` | SMTP server. Email is off while `Host` or `From` is empty. |
+| `Email__Security` | `Auto` | `Auto`, `StartTls`, `SslOnConnect` or `None`. |
+| `Email__Username`, `Email__Password` | | SMTP credentials, if the server needs them. |
+| `Email__From`, `Email__FromName` | , `Handover Log` | Sender of the notifications. |
+| `Email__AppUrl` | | Public address of the application, used for links in emails, and as `PUBLIC_URL` unless that is set. |
+| `PUBLIC_URL` | (`Email__AppUrl`) | The address people use, for example `https://handovers.example.com`. Needed with `OIDC_ISSUER`; also the base of the `url` fields of the API and the webhooks. |
+| `OIDC_ISSUER` | | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on. |
+| `OIDC_CLIENT_ID` | `handover-log` | The application's client id at the provider. |
+| `OIDC_CLIENT_SECRET` | | The client secret (or `OIDC_CLIENT_SECRET_FILE`, a file that holds it). |
+| `OIDC_PROVIDER_NAME` | | Name on the sign-in button. |
+| `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in, the setup page and password changes when single sign-on is on. |
+| `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked from the header. |
+
+In the application, *Administration → Settings* holds the organisation name, its time zone and the retention
+periods.
+
+### SQLite or PostgreSQL
+
+SQLite is the default and needs nothing else: one file, with write-ahead logging, fine for a team of tens of
+people. PostgreSQL (tested with version 18) suits a larger organisation or an existing database server: set
+`Database__Provider=postgres` and `ConnectionStrings__Default`, or use `compose.postgres.yaml`. Both have their own
+migrations, applied at startup, and the whole test suite runs on both. The rules that lock acknowledged handovers
+and the audit trail are database triggers on both.
+
+Behind a reverse proxy with HTTPS, set `Security__SecureCookies=true` and `Security__TrustedProxies` to the proxy's
+address (or `Security__TrustedNetworks` to its network).
+
+## Single sign-on and JSP-IT Business Suite
+
+The application can sign people in through an OpenID Connect provider such as Keycloak, Microsoft Entra ID or any
+other standard provider. Register it at the provider as a confidential client with:
+
+- redirect URI `PUBLIC_URL/auth/oidc/callback`, post-logout redirect URI `PUBLIC_URL/`;
+- PKCE (`S256`) and the scopes `openid profile email`;
+- the person's roles for the client in the claim `resource_access.<client id>.roles` (Keycloak's client roles):
+  `employee`, `supervisor` or `admin`. With several roles the most privileged one counts.
+
+Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `PUBLIC_URL`. The sign-in page gets a single
+sign-on button.
+
+- **People and roles.** At each sign-in the application finds the person's user by the provider's subject, or
+  links an existing user with the same email address if the provider has verified it, or creates a new user. The
+  name, email address and role come from the provider at every sign-in. A person without any of the roles gets no
+  access, and a user deactivated in the application stays out.
+- **Single sign-on only.** With `AUTH_LOCAL_LOGIN=false` there is no password sign-in and no setup page; people
+  and roles are managed at the provider.
+- **Suite endpoints.** With single sign-on on, the application implements integration contract 1 of
+  [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md): a dashboard
+  summary (handovers to acknowledge, the person's open and overdue follow-ups, drafts), the "Today" feed and the
+  agenda (follow-ups due, handovers to acknowledge, acknowledgements and amendments), removable demo data, and an
+  export and import of all the data for moving to another installation. They accept only the provider's access
+  tokens for the application's client; see [docs/api.md](docs/api.md#jsp-it-business-suite-endpoints). They are
+  covered by automated tests against the contract with a simulated provider; this release has not yet been run
+  inside a suite installation.
+
+## Integration API and webhooks
+
+Other systems can work with handovers through a versioned API under `/api/v1`, described in OpenAPI 3.1 at
+`/api/v1/openapi.json` and in [docs/api.md](docs/api.md):
+
+- **Checklist apps** create a submitted handover from a completed checklist run (`POST /api/v1/handovers`, with
+  `Idempotency-Key` for safe retries), read follow-ups and mark them done.
+- **Business calendars** read the shifts and follow-up due dates of a range of days (`GET /api/v1/calendar`) with
+  stable ids.
+- Teams, templates and the handover history are readable with paging.
+
+Callers authenticate with an **API key** that an administrator creates under *Administration → Integrations* (read
+or read and write; shown once, stored only as a hash), or, with single sign-on, with a person's access token.
+**Webhooks** are off until an administrator adds an endpoint: then signed CloudEvents
+(`handover.submitted`, `handover.acknowledged`, `handover.amended`, `followup.assigned`, `followup.completed`) are
+delivered with [Standard Webhooks](https://www.standardwebhooks.com/) signatures, retried for about a day and
+logged for 30 days. The API and the events carry no names or email addresses of people. The event schemas are in
+[docs/events](docs/events/).
+
+The API follows the JSP-IT interoperability conventions. It is tested with automated tests; no other application
+has been connected to it yet.
+
+## Privacy and retention
+
+Handover Log stores what handovers need: users' names, email addresses, roles, language and password hashes; the
+handovers, their follow-ups and amendments, and who wrote, acknowledged and completed them.
+
+- **Minimal data:** there are no fields for phone numbers, addresses or other personal details, and the forms ask
+  writers not to record sensitive personal data. Logs contain ids and counts, never handover text, names or email
+  addresses. The API, webhooks and emails carry no handover notes.
+- **Retention:** once a day, handovers whose shift ended longer ago than the retention period (default 730 days,
+  30–3650) are deleted with their sections, activities, follow-ups and amendments, unless they still have open
+  follow-ups; audit entries are deleted after their own period (default 1095 days). Webhook deliveries are kept for
+  30 days and idempotency keys for a day. Set the periods under *Administration → Settings*.
+- **Access and portability:** each user can download their data as JSON in *My account*; administrators can do
+  the same for any user. With single sign-on, the suite export moves all the data to another installation.
+- **Deletion:** a user who appears in no handover can be deleted; others are deactivated (they can no longer sign
+  in), and can be deleted once retention has removed their records.
+- **No external services:** no analytics, fonts or scripts from other servers. Email goes only through the SMTP
+  server you configure; webhooks only to the endpoints an administrator adds.
+
+## Security
+
+- Every page except sign-in, first-run setup and the health check requires signing in. Administration pages
+  require the supervisor or administrator role (HTTP 403 otherwise).
+- Passwords are hashed with ASP.NET Core Identity's PBKDF2 hasher and must be at least 10 characters. After five
+  failed sign-ins the account is locked for 15 minutes; sign-in and setup are rate limited per IP address.
+- Sessions use an encrypted `HttpOnly`, `SameSite=Strict` cookie (`Lax` with single sign-on). Changing the
+  password or role, or deactivating an account, ends its other sessions, also in open browser tabs.
+- Forms are protected against cross-site request forgery; every input is validated on the server. A strict
+  Content Security Policy (no inline scripts or styles), `X-Frame-Options: DENY` and other security headers are
+  sent with every response, and signed-in pages and reports are not cached.
+- Acknowledged handovers, amendments and the audit trail are protected by database triggers, also against changes
+  that bypass the application.
+- API keys and webhook secrets are random 256-bit values shown once; keys are stored as SHA-256 hashes, secrets
+  encrypted with ASP.NET Core Data Protection. Webhooks go only to `https` addresses, never to loopback, link-local
+  or (by default) private networks, and do not follow redirects.
+- See [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
+
+## Backup and restore
+
+**SQLite (Docker):** stop the application and copy the volume, or take a copy while it runs:
+
+```bash
+docker compose stop app
+docker run --rm -v handover-log_data:/data -v "$PWD":/backup alpine tar czf /backup/handover-log-data.tar.gz -C /data .
+docker compose start app
+```
+
+Restore by extracting the archive into an empty volume and starting the application. Keep the `keys` folder with
+the database: without it, people need to sign in again, and webhook endpoints need a new secret (*New secret* on
+the Integrations page).
+
+**PostgreSQL:** back up the database with `pg_dump` and restore it with `pg_restore` as usual, and back up the
+`data` volume (the keys) too:
+
+```bash
+docker compose -f compose.yaml -f compose.postgres.yaml exec db pg_dump -U handover_log -Fc handover_log > handover-log.dump
+```
+
+Test a restore now and then. A restored database is migrated to the current version at startup.
+
+## Architecture
+
+- **ASP.NET Core 10 and Blazor** (interactive server rendering) in one process; sign-in pages are plain
+  server-rendered forms. No JavaScript framework; the only scripts are Blazor's own.
+- **Entity Framework Core 10** with SQLite or PostgreSQL. Each database has its own migrations
+  (`src/HandoverLog/Migrations`), applied at startup; `Data/Triggers.cs` holds the locking triggers.
+- `Handovers/HandoverService.cs` enforces every rule of the workflow; `Handovers/Actor.cs` the permissions;
+  `Handovers/ZoneClock.cs` converts between local time and UTC.
+- `Reports/` writes the PDFs (with [PDFsharp-MigraDoc](https://www.pdfsharp.com/)) and the CSV files;
+  `Email/EmailNotifier.cs` sends notifications in the background with [MailKit](https://github.com/jstedfast/MailKit).
+- `Integration/` has the `/api/v1` endpoints, API keys, idempotency, and the webhook outbox and dispatcher;
+  `Suite/` has single sign-on and the JSP-IT Business Suite endpoints.
+- Texts are in `Localization/fi.json` and `en.json`; a test checks that both languages have the same keys.
+
+## Development
+
+```bash
+dotnet build                                   # warnings are errors; analyzers and code style are enforced
+dotnet format --verify-no-changes
+dotnet test --solution HandoverLog.slnx        # SQLite
+HL_TEST_PROVIDER=postgres HL_TEST_POSTGRES="Host=localhost;Port=55433;Username=postgres;Password=…" \
+  dotnet test --solution HandoverLog.slnx      # PostgreSQL (each test creates and drops its own database)
+dotnet run scripts/check-licenses.cs           # licences of all NuGet packages
+```
+
+The tests cover the permissions, acknowledgement and its races, amendments, the database locks, time zones and
+daylight saving, concurrency, both languages, the PDF and CSV reports, email, retention, single sign-on, the suite
+endpoints, the API and the webhooks. `scripts/screenshots.mjs` takes the screenshots from two sample-data
+containers and checks the pages with axe-core (WCAG 2.1 AA, including contrast) in the light and dark themes.
+
+After changing the data model, add a migration for both databases:
+
+```bash
+dotnet tool restore
+dotnet ef migrations add <Name> --project src/HandoverLog --context SqliteHandoverDbContext --output-dir Migrations/Sqlite
+dotnet ef migrations add <Name> --project src/HandoverLog --context PostgresHandoverDbContext --output-dir Migrations/Postgres
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE) © 2026 JSP-IT. The licences of the dependencies, and of the Lato font embedded in the PDF reports
+(SIL Open Font License), are listed in [docs/dependency-licenses.md](docs/dependency-licenses.md).
+
+Handover Log is also offered as the JSP-Product™ solution JSP-HandoverLog™.
