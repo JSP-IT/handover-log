@@ -385,6 +385,56 @@ public sealed class IdempotencyStoreTests : IAsyncLifetime
     public void Keys_of_81_characters_are_refused() => Assert.DoesNotMatch(IdempotencyStore.KeyPattern(), new string('a', 81));
 }
 
+/// <summary>The event schemas in docs/events describe what the app sends.</summary>
+public sealed class EventSchemaTests
+{
+    private static readonly string Folder = Path.Combine(LocalizationTests.FindRoot(), "docs", "events");
+
+    private static JsonElement Load(string file) => JsonDocument.Parse(File.ReadAllText(Path.Combine(Folder, file))).RootElement;
+
+    private static List<string> Required(JsonElement schema) => schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()!).Order().ToList();
+
+    private static List<string> Names(object value) =>
+        JsonSerializer.SerializeToElement(value, Representations.Json).EnumerateObject().Select(p => p.Name).Order().ToList();
+
+    [Fact]
+    public void Every_event_type_has_a_schema_and_nothing_else_does()
+    {
+        var types = EventTypes.All.Append(EventTypes.Test).ToList();
+        var files = Directory.GetFiles(Folder, "*.schema.json").Select(Path.GetFileName).Where(f => f != "common.schema.json").Order().ToList();
+        Assert.Equal(types.Select(t => t[EventTypes.Prefix.Length..] + ".schema.json").Order(), files);
+        foreach (var type in types)
+        {
+            var schema = Load(type[EventTypes.Prefix.Length..] + ".schema.json");
+            Assert.Equal(type, schema.GetProperty("title").GetString());
+            Assert.Equal(type, schema.GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+            foreach (var example in schema.GetProperty("examples").EnumerateArray())
+            {
+                Assert.Equal(type, example.GetProperty("type").GetString());
+                Assert.StartsWith("urn:jsp-it:handover-log:", example.GetProperty("source").GetString(), StringComparison.Ordinal);
+                Assert.Equal(Required(Load("common.schema.json").GetProperty("$defs").GetProperty("envelope")),
+                    example.EnumerateObject().Select(p => p.Name).Order().ToList());
+            }
+        }
+    }
+
+    [Fact]
+    public void The_shapes_of_the_data_match_the_representations()
+    {
+        var defs = Load("common.schema.json").GetProperty("$defs");
+        var now = new DateTime(2027, 3, 22, 4, 0, 0, DateTimeKind.Utc);
+        var handover = new HandoverRef(Guid.NewGuid(), new NamedRef(Guid.NewGuid(), "Warehouse"), null, "Night", null, now.AddHours(-8), now, "normal",
+            "submitted", now, null, 1, null);
+        Assert.Equal(Required(defs.GetProperty("handover")), Names(handover));
+        Assert.Equal(Required(defs.GetProperty("followUp")),
+            Names(new FollowUpRef(Guid.NewGuid(), handover.Id, "Call", "high", "open", new DateOnly(2027, 3, 22), true, null, 1)));
+        Assert.Equal(Required(defs.GetProperty("amendment")), Names(new AmendmentRef(Guid.NewGuid(), now, false, null)));
+        Assert.Equal(Required(Load("handover.submitted.v1.schema.json").GetProperty("properties").GetProperty("data")),
+            Names(new EventData(handover, null, null)));
+        Assert.Equal(Required(defs.GetProperty("envelope")), Names(CloudEvent.Create(Guid.NewGuid(), "test", EventTypes.HandoverSubmitted, now, "x", new { })));
+    }
+}
+
 internal static class ServiceProviderExtensions
 {
     public static T GetRequiredServiceForTest<T>(this IServiceProvider services) where T : notnull =>

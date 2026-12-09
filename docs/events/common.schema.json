@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/handover-log/blob/main/docs/events/common.schema.json",
+  "title": "Handover Log events: shared definitions",
+  "description": "The CloudEvents 1.0 envelope of Handover Log and the shapes its events' data share. Ids are the stable UUIDs of the API, times are UTC in RFC 3339, and no names, email addresses or notes of people are included.",
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": ["specversion", "id", "source", "type", "time", "subject", "datacontenttype", "data"],
+      "properties": {
+        "specversion": { "const": "1.0" },
+        "id": { "type": "string", "format": "uuid", "description": "Unique per event; also the webhook-id header, the same on every retry." },
+        "source": { "type": "string", "pattern": "^urn:jsp-it:handover-log:[A-Za-z0-9][A-Za-z0-9-]{0,63}$", "description": "urn:jsp-it:handover-log:<installation id>" },
+        "type": { "type": "string", "pattern": "^fi\\.jsp-it\\.handover-log\\.[a-z]+(-[a-z]+)*\\.[a-z]+(-[a-z]+)*\\.v1$" },
+        "time": { "type": "string", "format": "date-time", "description": "When the change happened, UTC with milliseconds." },
+        "subject": { "type": "string", "format": "uuid" },
+        "datacontenttype": { "const": "application/json" },
+        "data": { "type": "object" }
+      }
+    },
+    "ref": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" }
+      }
+    },
+    "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+    "handover": {
+      "type": "object",
+      "description": "A handover without its content. Read GET /api/v1/handovers/{id} for the sections, activities and amendments.",
+      "required": ["id", "team", "workArea", "title", "shiftLabel", "shiftStart", "shiftEnd", "priority", "status", "submittedAt", "acknowledgedAt", "version", "url"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "team": { "$ref": "#/$defs/ref" },
+        "workArea": { "oneOf": [{ "$ref": "#/$defs/ref" }, { "type": "null" }] },
+        "title": { "type": "string" },
+        "shiftLabel": { "type": ["string", "null"] },
+        "shiftStart": { "type": "string", "format": "date-time" },
+        "shiftEnd": { "type": "string", "format": "date-time" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "status": { "type": "string", "enum": ["submitted", "acknowledged"] },
+        "submittedAt": { "type": ["string", "null"], "format": "date-time" },
+        "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" },
+        "version": { "type": "integer", "minimum": 1 },
+        "url": { "type": ["string", "null"], "format": "uri", "description": "The handover's page, when the public address (PUBLIC_URL) is configured." }
+      }
+    },
+    "followUp": {
+      "type": "object",
+      "required": ["id", "handoverId", "title", "priority", "status", "dueDate", "assigned", "completedAt", "version"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "handoverId": { "type": "string", "format": "uuid" },
+        "title": { "type": "string" },
+        "priority": { "$ref": "#/$defs/priority" },
+        "status": { "type": "string", "enum": ["open", "done", "cancelled"] },
+        "dueDate": { "type": ["string", "null"], "format": "date" },
+        "assigned": { "type": "boolean", "description": "Whether a person is responsible; who is not included." },
+        "completedAt": { "type": ["string", "null"], "format": "date-time" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "amendment": {
+      "type": "object",
+      "description": "An amendment without its text, which may describe people. Read the handover for the text.",
+      "required": ["id", "createdAt", "acknowledged", "acknowledgedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "acknowledged": { "type": "boolean" },
+        "acknowledgedAt": { "type": ["string", "null"], "format": "date-time" }
+      }
+    }
+  }
+}

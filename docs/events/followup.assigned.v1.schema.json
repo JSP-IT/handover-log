@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JSP-IT/handover-log/blob/main/docs/events/followup.assigned.v1.schema.json",
+  "title": "fi.jsp-it.handover-log.followup.assigned.v1",
+  "description": "A follow-up of a submitted handover was given to a person, when the handover is submitted or later. Who it was given to is not included. The subject is the follow-up's id.",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/envelope" }],
+  "properties": {
+    "type": { "const": "fi.jsp-it.handover-log.followup.assigned.v1" },
+    "data": {
+      "type": "object",
+      "required": ["handover", "followUp", "amendment"],
+      "properties": {
+        "handover": { "$ref": "common.schema.json#/$defs/handover" },
+        "followUp": {
+          "allOf": [{ "$ref": "common.schema.json#/$defs/followUp" }],
+          "properties": { "assigned": { "const": true } }
+        },
+        "amendment": { "type": "null" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "specversion": "1.0",
+      "id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+      "source": "urn:jsp-it:handover-log:5b1f0c0e-8d7a-4f61-9a43-2f0d6c1e9b77",
+      "type": "fi.jsp-it.handover-log.followup.assigned.v1",
+      "time": "2027-03-22T03:55:00.000Z",
+      "subject": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b",
+      "datacontenttype": "application/json",
+      "data": {
+        "handover": {
+          "id": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+          "team": { "id": "3f0c1d5e-0b51-4b38-9a1d-6f6b8a2f4c11", "name": "Warehouse" },
+          "workArea": null,
+          "title": "Night shift: cold room alarm",
+          "shiftLabel": "Night",
+          "shiftStart": "2027-03-21T20:00:00Z",
+          "shiftEnd": "2027-03-22T04:00:00Z",
+          "priority": "urgent",
+          "status": "submitted",
+          "submittedAt": "2027-03-22T03:55:00Z",
+          "acknowledgedAt": null,
+          "version": 1,
+          "url": "https://handovers.example.com/handovers/42"
+        },
+        "followUp": {
+          "id": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b",
+          "handoverId": "8d1e2f3a-4b5c-4d6e-8f70-1a2b3c4d5e66",
+          "title": "Call the refrigeration service",
+          "priority": "urgent",
+          "status": "open",
+          "dueDate": "2027-03-22",
+          "assigned": true,
+          "completedAt": null,
+          "version": 1
+        },
+        "amendment": null
+      }
+    }
+  ]
+}
