@@ -27,7 +27,7 @@ internal static class ExampleData
     private sealed record Shift(string FinnishLabel, string EnglishLabel, int StartMinute, int Hours);
 
     private sealed record Content(string Title, string Summary, string[] Notes, (string Text, bool Done)[] Activities,
-        (string Title, Priority Priority, int? DueDays)[] FollowUps, Priority Priority = Priority.Normal);
+        (string Title, Priority Priority, int? DueDays)[] FollowUps, Priority Priority = Priority.Normal, int Shift = 0, int Area = -1);
 
     /// <summary>
     /// Adds the example content. <paramref name="person"/> creates (and adds) the user for a person. A
@@ -114,17 +114,17 @@ internal static class ExampleData
                 T("Asiakkaita normaalisti. Kokoushuoneen varaukset tarkistettu huomiselle.", "Normal number of visitors. Meeting room bookings checked for tomorrow."),
                 [T("Kaikki kunnossa, ei poikkeamia.", "All in order, nothing unusual."), T("Toimittaja soittaa huomenna tilauksesta.", "A supplier will call tomorrow about an order.")],
                 [(T("Postit lajiteltu", "Mail sorted"), true), (T("Vierailijakortit palautettu", "Visitor badges returned"), true)],
-                [(T("Soita takaisin tilitoimistolle", "Call the accounting firm back"), Priority.Normal, 1)]),
+                [(T("Soita takaisin tilitoimistolle", "Call the accounting firm back"), Priority.Normal, 1)], Area: 1),
             new(T("Iltavuoro: aulan ovi jumittaa", "Evening shift: lobby door sticking"),
                 T("Aulan pääovi jäi kerran auki, kiinteistöhuolto tiedossa.", "The main lobby door stayed open once; facilities informed."),
                 [T("Ovi jumittaa, käytä sivuovea iltaisin.", "The door sticks; use the side door in the evenings."), T("Ei muita avoimia asioita.", "No other open matters.")],
                 [(T("Iltakierros tehty", "Evening round done"), true), (T("Hälytys kytketty", "Alarm armed"), true)],
-                [(T("Varmista oven korjaus kiinteistöhuollolta", "Confirm the door repair with facilities"), Priority.High, 1)], Priority.High),
+                [(T("Varmista oven korjaus kiinteistöhuollolta", "Confirm the door repair with facilities"), Priority.High, 1)], Priority.High, Shift: 1, Area: 0),
             new(T("Aamuvuoro: asiakastilaisuus", "Day shift: customer event"),
                 T("Asiakastilaisuus klo 13, kahvitus tilattu. Kaksi vierailijaa odottaa kulkukorttia.", "Customer event at 13:00, coffee ordered. Two visitors are waiting for access cards."),
                 [T("Tilaisuus sujui hyvin.", "The event went well."), T("Kulkukortit tilattu, saapuvat huomenna.", "Access cards ordered, arriving tomorrow.")],
                 [(T("Tilaisuuden ilmoittautumiset tarkistettu", "Event registrations checked"), true), (T("Kulkukorttien luovutus", "Hand over access cards"), false)],
-                [(T("Luovuta kulkukortit vierailijoille", "Give the access cards to the visitors"), Priority.Normal, 1)]),
+                [(T("Luovuta kulkukortit vierailijoille", "Give the access cards to the visitors"), Priority.Normal, 1)], Area: 0),
         ];
         Content[] warehouseContent =
         [
@@ -132,17 +132,17 @@ internal static class ExampleData
                 T("Kaksi kuormaa purettu, yksi lava vaurioitunut ja kuvattu.", "Two loads unloaded; one damaged pallet photographed."),
                 [T("Vaurioitunut lava erillään laiturilla 2.", "The damaged pallet is set aside at dock 2."), T("Kaikki tarkistukset tehty.", "All checks done."), T("Iltapäivän nouto klo 15.", "Afternoon pickup at 15:00.")],
                 [(T("Saapuneet kirjattu järjestelmään", "Arrivals recorded in the system"), true), (T("Reklamaatio toimittajalle", "Claim to the supplier"), false)],
-                [(T("Tee reklamaatio vaurioituneesta lavasta", "File a claim for the damaged pallet"), Priority.High, 1)], Priority.High),
+                [(T("Tee reklamaatio vaurioituneesta lavasta", "File a claim for the damaged pallet"), Priority.High, 1)], Priority.High, Shift: 0, Area: 0),
             new(T("Iltavuoro: lähetykset ajallaan", "Evening shift: dispatch on time"),
                 T("Kaikki illan lähetykset lähtivät. Trukin akku latauksessa.", "All evening shipments left. The forklift battery is charging."),
                 [T("Ei poikkeamia.", "Nothing unusual."), T("Lämpötilat normaalit.", "Temperatures normal."), T("Huomisen keräilylistat tulostettu.", "Tomorrow's picking lists printed.")],
                 [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Laiturit siivottu", "Docks cleaned"), true)],
-                []),
+                [], Shift: 1, Area: 2),
             new(T("Yövuoro: kylmähuoneen hälytys", "Night shift: cold room alarm"),
                 T("Kylmähuoneen lämpötilahälytys klo 02.40, ovi ollut raollaan. Lämpötila palautui 20 minuutissa.", "Cold room temperature alarm at 02:40; the door had been ajar. The temperature recovered in 20 minutes."),
                 [T("Tuotteet tarkistettu, ei hävikkiä.", "Products checked, no losses."), T("Hälytys kuitattu, oven tiiviste tarkistettava.", "Alarm reviewed; the door seal needs checking."), T("Aamun toimitus odottaa laiturilla 1.", "The morning delivery is waiting at dock 1.")],
                 [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Oven tiiviste tarkistettu", "Door seal checked"), false)],
-                [(T("Tilaa kylmähuoneen oven tiivisteen tarkistus", "Order a check of the cold room door seal"), Priority.Urgent, 0)], Priority.Urgent),
+                [(T("Tilaa kylmähuoneen oven tiivisteen tarkistus", "Order a check of the cold room door seal"), Priority.Urgent, 0)], Priority.Urgent, Shift: 2, Area: 1),
         ];
         Content[] facilitiesContent =
         [
@@ -174,21 +174,24 @@ internal static class ExampleData
                 {
                     continue;
                 }
-                foreach (var shift in shifts)
+                for (var s = 0; s < shifts.Length; s++)
                 {
+                    var shift = shifts[s];
                     var start = clock.ToUtc(date, shift.StartMinute, GapHandling.ShiftForward)!.Value;
                     var end = start.AddHours(shift.Hours);
                     if (end > now)
                     {
                         continue;
                     }
-                    var c = content[counter % content.Length];
+                    // Each shift has its own kind of content; the days take turns between them.
+                    var candidates = content.Where(x => x.Shift == s).ToArray();
+                    var c = candidates[Math.Abs(day) / everyNthDay % candidates.Length];
                     var author = users[authors[counter % authors.Length].Key];
                     counter++;
                     var handover = new Handover
                     {
                         Team = team,
-                        WorkArea = team.WorkAreas.Count == 0 ? null : team.WorkAreas[counter % team.WorkAreas.Count],
+                        WorkArea = c.Area < 0 || team.WorkAreas.Count == 0 ? null : team.WorkAreas[c.Area % team.WorkAreas.Count],
                         Template = template,
                         Title = c.Title,
                         ShiftLabel = T(shift.FinnishLabel, shift.EnglishLabel),

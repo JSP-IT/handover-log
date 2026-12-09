@@ -171,6 +171,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapHealthChecks("/health");
 Endpoints.Map(app);
+HandoverLog.Reports.ReportEndpoints.Map(app);
 app.MapSingleSignOn();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
