@@ -43,6 +43,8 @@ The user interface uses no third-party fonts, icons, scripts or stylesheets: it 
 | Microsoft.EntityFrameworkCore.Design, dotnet-ef | MIT |
 | xunit.v3 | Apache-2.0 |
 | Microsoft.AspNetCore.Mvc.Testing, Microsoft.Testing.Platform | MIT |
+| LateApexEarlySpeed.Json.Schema (and LateApexEarlySpeed.Nullability.Generic), the JSON Schema 2020-12 validator of the interoperability tests (since 0.1.2) | BSD-3-Clause |
+| vacuum, the OpenAPI linter of CI (downloaded in CI with a checked SHA-256, not a NuGet package) | MIT |
 | playwright-core and axe-core (screenshots and the contrast check only, not in the repository) | Apache-2.0, MPL-2.0 |
 
 axe-core (MPL-2.0) is only run from the screenshot script against a running app; it is neither in the repository nor

@@ -53,6 +53,10 @@ builder.Services.AddSingleton<WebhookDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
 
 builder.Services.Configure<EmailOptions>(config.GetSection("Email"));
+if (EmailOptions.PasswordFromFile(config) is { } smtpPassword)
+{
+    builder.Services.PostConfigure<EmailOptions>(options => options.Password = smtpPassword);
+}
 builder.Services.AddSingleton<IEmailTransport, SmtpTransport>();
 builder.Services.AddSingleton<EmailNotifier>();
 builder.Services.AddSingleton<IHandoverNotifier>(sp => sp.GetRequiredService<EmailNotifier>());

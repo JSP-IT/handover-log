@@ -442,13 +442,20 @@ public sealed class HandoverService(
     }
 
     public Task CompleteFollowUpAsync(Actor actor, int followUpId, string? note, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, null, ct);
+
+    /// <summary>
+    /// Marks a follow-up done only if <paramref name="versionMatches"/> accepts its current version (the API's
+    /// <c>If-Match</c>); otherwise refuses with <c>version_mismatch</c> and changes nothing. Null accepts any version.
+    /// </summary>
+    public Task CompleteFollowUpIfMatchAsync(Actor actor, int followUpId, string? note, Func<int, bool>? versionMatches, CancellationToken ct = default) =>
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, versionMatches, ct);
 
     public Task CancelFollowUpAsync(Actor actor, int followUpId, string? note, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Cancelled, note, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Cancelled, note, null, ct);
 
     public Task ReopenFollowUpAsync(Actor actor, int followUpId, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Open, null, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Open, null, null, ct);
 
     /// <summary>Gives a follow-up of a submitted handover to another member of the team (or nobody), with a new due date.</summary>
     public async Task ReassignFollowUpAsync(Actor actor, int followUpId, int? assigneeId, DateOnly? dueDate, CancellationToken ct = default)
@@ -732,7 +739,8 @@ public sealed class HandoverService(
         db.FollowUps.AsNoTracking().Include(f => f.Handover).ThenInclude(h => h.Team).Include(f => f.Assignee)
             .Where(f => f.Status == FollowUpStatus.Open && f.Handover.Status != HandoverStatus.Draft);
 
-    private async Task ChangeFollowUpAsync(Actor actor, int followUpId, FollowUpStatus status, string? note, CancellationToken ct)
+    private async Task ChangeFollowUpAsync(Actor actor, int followUpId, FollowUpStatus status, string? note, Func<int, bool>? versionMatches,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var cleanNote = Optional(note, Handover.NoteMaxLength, "note");
@@ -740,6 +748,12 @@ public sealed class HandoverService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var (followUp, handover) = await LoadFollowUpAsync(db, actor, followUpId, ct);
+        if (versionMatches is not null && !versionMatches(followUp.Version))
+        {
+            // The caller read another version. The version is a concurrency token, so a change by someone else between
+            // this check and the save is refused too ("conflict").
+            throw new HandoverException("version_mismatch");
+        }
         if (followUp.Status == status)
         {
             // Done twice (for example a retried request) is done once.

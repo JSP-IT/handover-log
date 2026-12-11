@@ -36,4 +36,27 @@ public sealed class EmailOptions
     public string? AppUrl { get; set; }
 
     public bool Enabled => !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(From);
+
+    /// <summary>
+    /// The SMTP password from the file named by Email:Password_FILE (Email__Password_FILE), as OIDC_CLIENT_SECRET_FILE
+    /// works: read once at the start and trimmed, and only when Email:Password itself is empty. Null when there is no
+    /// file to read. Throws when the file cannot be read, so that the app does not start with email half configured.
+    /// </summary>
+    public static string? PasswordFromFile(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var file = configuration["Email:Password_FILE"]?.Trim() ?? "";
+        if (file.Length == 0 || !string.IsNullOrWhiteSpace(configuration["Email:Password"]))
+        {
+            return null;
+        }
+        try
+        {
+            return File.ReadAllText(file).Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Invalid configuration: Email__Password_FILE cannot be read: {e.Message}.", e);
+        }
+    }
 }

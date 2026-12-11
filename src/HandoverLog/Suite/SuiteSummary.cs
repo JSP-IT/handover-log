@@ -41,7 +41,9 @@ public static class SuiteSummary
     /// The checks of every suite endpoint (integration contract 1): 404 when single sign-on is off, 401 with
     /// <c>WWW-Authenticate: Bearer</c> for a missing or invalid access token, 503 when the provider cannot be reached and
     /// 403 for a person without a role or with a deactivated user. Otherwise returns the person's user, who may have just
-    /// been created, and the language of the labels from Accept-Language. The answers are never cached.
+    /// been created, and the language of the labels from Accept-Language. The answers are never cached. The refusals
+    /// other than the 404 are problem details with <c>error</c> and <c>message</c> (see <see cref="SuiteErrors"/>), in
+    /// the language of Accept-Language, which is returned with them.
     /// </summary>
     public static async Task<(User? User, string Language, IResult Error)> AuthorizeAsync(HttpContext http, SuiteSettings suite,
         AccountService accounts, IConfiguration configuration, CancellationToken ct)
@@ -55,8 +57,11 @@ public static class SuiteSummary
         {
             pages.Enabled = false;
         }
+        var defaultLanguage = configuration["App:DefaultLanguage"] ?? "fi";
+        var language = SingleSignOn.Language(http.Request.Headers.AcceptLanguage.ToString(), defaultLanguage);
         if (!suite.Enabled)
         {
+            // Without single sign-on the endpoints do not exist: an empty 404, as for any unknown address under /api.
             return Refuse(Results.NotFound());
         }
 
@@ -66,31 +71,32 @@ public static class SuiteSummary
         {
             if (result.Failure is not null && SingleSignOn.IsUnavailable(result.Failure))
             {
-                return Refuse(Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "The single sign-on provider is not reachable."));
+                return Refuse(SuiteErrors.Problem(StatusCodes.Status503ServiceUnavailable, "unavailable", Text.Get(language, "error.api_unavailable"),
+                    "The single sign-on provider is not reachable."));
             }
             http.Response.Headers.WWWAuthenticate = result.None ? "Bearer" : "Bearer error=\"invalid_token\"";
-            return Refuse(Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: result.None ? "A bearer token is required." : "The token is not valid."));
+            return Refuse(result.None
+                ? SuiteErrors.Problem(StatusCodes.Status401Unauthorized, "unauthorized", Text.Get(language, "error.suite_unauthorized"), "A bearer token is required.")
+                : SuiteErrors.Problem(StatusCodes.Status401Unauthorized, "invalid_token", Text.Get(language, "error.suite_invalid_token"), "The token is not valid."));
         }
 
         var identity = SsoIdentity.FromClaims(result.Principal, suite.ClientId);
         if (identity is null)
         {
             http.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
-            return Refuse(Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "The token has no subject."));
+            return Refuse(SuiteErrors.Problem(StatusCodes.Status401Unauthorized, "invalid_token", Text.Get(language, "error.suite_invalid_token"),
+                "The token has no subject."));
         }
-
-        var defaultLanguage = configuration["App:DefaultLanguage"] ?? "fi";
-        var language = SingleSignOn.Language(http.Request.Headers.AcceptLanguage.ToString(), defaultLanguage);
 
         // The role comes from the access token; a new user may be created, as at a sign-in.
         var (user, _, _) = await SingleSignOn.ResolveAsync(accounts, identity, language, signIn: false, ct);
         if (user is null)
         {
-            return Refuse(Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "No access to this app."));
+            return Refuse(SuiteErrors.Problem(StatusCodes.Status403Forbidden, "forbidden", Text.Get(language, "error.api_no_access"), "No access to this app."));
         }
         return (user, language, Results.Empty);
 
-        static (User?, string, IResult) Refuse(IResult error) => (null, "fi", error);
+        (User?, string, IResult) Refuse(IResult error) => (null, language, error);
     }
 
     /// <summary>

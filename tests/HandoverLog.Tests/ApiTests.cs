@@ -257,6 +257,10 @@ public sealed class ApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         var other = await SendAsync(HttpMethod.Post, "/api/v1/handovers", fixture.WriteKey, NewHandover(warehouse, "Another", end), key);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, other.StatusCode);
         Assert.Equal("idempotency_key_reused", (await JsonAsync(other)).GetProperty("error").GetString());
+        // The fingerprint is the method, the path and the body, so the key on another endpoint is refused too.
+        var otherEndpoint = await SendAsync(HttpMethod.Post, $"/api/v1/follow-ups/{Guid.NewGuid()}/complete", fixture.WriteKey, body, key);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, otherEndpoint.StatusCode);
+        Assert.Equal("idempotency_key_reused", (await JsonAsync(otherEndpoint)).GetProperty("error").GetString());
         var invalidKey = await SendAsync(HttpMethod.Post, "/api/v1/handovers", fixture.WriteKey, body, "not valid");
         Assert.Equal("idempotency_key_invalid", (await JsonAsync(invalidKey)).GetProperty("error").GetString());
 
@@ -333,6 +337,63 @@ public sealed class ApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         await using var db = await fixture.Db.CreateDbContextAsync();
         var stored = await db.FollowUps.SingleAsync(f => f.Uid == Guid.Parse(id!));
         Assert.Equal((FollowUpStatus.Done, "Seal replaced.", (int?)null), (stored.Status, stored.CompletionNote, stored.CompletedById));
+    }
+
+    [Fact]
+    public async Task Versions_are_etags_and_a_stale_if_match_changes_nothing()
+    {
+        var body = NewHandover(await TeamIdAsync("Facilities"), "Versions " + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.AddMinutes(-2));
+        var key = "versions-" + Guid.NewGuid().ToString("N");
+        var created = await SendAsync(HttpMethod.Post, "/api/v1/handovers", fixture.WriteKey, body, key);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var handover = await JsonAsync(created);
+        var tag = $"\"{handover.GetProperty("version").GetInt32()}\"";
+        Assert.Equal(tag, created.Headers.ETag!.Tag);
+        Assert.False(created.Headers.ETag.IsWeak);
+        // A replay and a read of the handover carry the same tag.
+        var replayed = await SendAsync(HttpMethod.Post, "/api/v1/handovers", fixture.WriteKey, body, key);
+        Assert.Equal(("true", tag), (replayed.Headers.GetValues("Idempotent-Replayed").Single(), replayed.Headers.ETag!.Tag));
+        var read = await GetAsync($"/api/v1/handovers/{handover.GetProperty("id").GetString()}");
+        Assert.Equal(tag, read.Headers.ETag!.Tag);
+        // Lists carry the versions in the items, not as a tag.
+        Assert.Null((await GetAsync("/api/v1/follow-ups?limit=1")).Headers.ETag);
+
+        var followUp = handover.GetProperty("followUps")[0];
+        var id = followUp.GetProperty("id").GetString();
+        var version = followUp.GetProperty("version").GetInt32();
+        async Task<HttpResponseMessage> CompleteAsync(string ifMatch)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"/api/v1/follow-ups/{id}/complete", UriKind.Relative));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fixture.WriteKey);
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+            request.Headers.Add("Accept-Language", "fi");
+            return await app.Client().SendAsync(request);
+        }
+
+        // A stale, weak or unquoted tag answers 412 version_mismatch, and the follow-up stays open.
+        foreach (var stale in new[] { $"\"{version + 1}\"", $"W/\"{version}\"", version.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        {
+            var refused = await CompleteAsync(stale);
+            Assert.True(refused.StatusCode == HttpStatusCode.PreconditionFailed, $"{stale}: {refused.StatusCode}");
+            var error = await JsonAsync(refused);
+            Assert.Equal("version_mismatch", error.GetProperty("error").GetString());
+            Assert.StartsWith("Tietoa on muutettu", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+        await using (var db = await fixture.Db.CreateDbContextAsync())
+        {
+            var stored = await db.FollowUps.SingleAsync(f => f.Uid == Guid.Parse(id!));
+            Assert.Equal((FollowUpStatus.Open, version), (stored.Status, stored.Version));
+        }
+
+        // The current tag, one of a list, completes it, and the answer has the new version as its tag.
+        var completed = await CompleteAsync($"\"{version + 5}\", \"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        var done = await JsonAsync(completed);
+        Assert.Equal(("done", version + 1), (done.GetProperty("status").GetString(), done.GetProperty("version").GetInt32()));
+        Assert.Equal($"\"{version + 1}\"", completed.Headers.ETag!.Tag);
+        // The tag read before the change is stale now; * matches any version.
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await CompleteAsync($"\"{version}\"")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync("*")).StatusCode);
     }
 
     [Fact]

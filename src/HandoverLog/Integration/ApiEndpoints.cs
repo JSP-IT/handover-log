@@ -124,7 +124,12 @@ public static class ApiEndpoints
                 return error;
             }
             var handover = await LoadAsync(handovers, dbFactory, caller.Actor, id, ct);
-            return handover is null ? Error(caller, StatusCodes.Status404NotFound, "not_found", "error.api_not_found") : Ok(Detail(handover, suite.PublicUrl));
+            if (handover is null)
+            {
+                return Error(caller, StatusCodes.Status404NotFound, "not_found", "error.api_not_found");
+            }
+            http.Response.Headers.ETag = Tag(handover.Version);
+            return Ok(Detail(handover, suite.PublicUrl));
         });
 
         api.MapPost("/handovers", async (HttpContext http, HandoverService handovers, IDbContextFactory<HandoverDbContext> dbFactory, SuiteSettings suite,
@@ -241,7 +246,7 @@ public static class ApiEndpoints
                 {
                     return Problem(caller, StatusCodes.Status404NotFound, "not_found", "error.api_not_found");
                 }
-                await handovers.CompleteFollowUpAsync(caller.Actor, followUpId.Value, input?.Note, ct);
+                await handovers.CompleteFollowUpIfMatchAsync(caller.Actor, followUpId.Value, input?.Note, IfMatch(http.Request), ct);
                 var followUp = await db.FollowUps.AsNoTracking().Include(f => f.Handover).SingleAsync(f => f.Id == followUpId, ct);
                 return (StatusCodes.Status200OK, Representations.FollowUp(followUp, followUp.Handover), null);
             }, ct);
@@ -423,6 +428,7 @@ public static class ApiEndpoints
             {
                 case IdempotencyState.Replay:
                     http.Response.Headers["Idempotent-Replayed"] = "true";
+                    SetVersionTag(http, started.StatusCode, started.Response);
                     return Results.Content(started.Response, "application/json", Encoding.UTF8,
                         started.StatusCode == StatusCodes.Status201Created ? StatusCodes.Status200OK : started.StatusCode);
                 case IdempotencyState.Reused:
@@ -459,7 +465,43 @@ public static class ApiEndpoints
         {
             http.Response.Headers.Location = outcome.Location;
         }
+        SetVersionTag(http, outcome.Status, json);
         return Results.Content(json, "application/json", Encoding.UTF8, outcome.Status);
+    }
+
+    /// <summary>The entity tag of a resource's version: the version in quotes, such as <c>"3"</c>.</summary>
+    public static string Tag(int version) => "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
+
+    /// <summary>
+    /// The request's <c>If-Match</c> as a check of a version: null without the header, any version for <c>*</c>,
+    /// otherwise the versions whose tag (<see cref="Tag"/>) is listed. The comparison is strong, so a weak tag
+    /// (<c>W/"3"</c>) or a tag without quotes never matches.
+    /// </summary>
+    public static Func<int, bool>? IfMatch(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var values = request.Headers.IfMatch;
+        if (values.Count == 0)
+        {
+            return null;
+        }
+        var tags = values.SelectMany(v => (v ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToHashSet(StringComparer.Ordinal);
+        return tags.Contains("*") ? _ => true : version => tags.Contains(Tag(version));
+    }
+
+    /// <summary>A successful answer about one versioned resource (a handover or a follow-up) carries its version as the ETag.</summary>
+    private static void SetVersionTag(HttpContext http, int status, string json)
+    {
+        if (status is < 200 or > 299)
+        {
+            return;
+        }
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("version", out var version)
+            && version.TryGetInt32(out var number))
+        {
+            http.Response.Headers.ETag = Tag(number);
+        }
     }
 
     /// <summary>The handover form of an API request, or the error answer.</summary>
@@ -599,6 +641,7 @@ public static class ApiEndpoints
             "not_found" => StatusCodes.Status404NotFound,
             "forbidden" or "acknowledge_person" or "acknowledge_own" => StatusCodes.Status403Forbidden,
             "conflict" or "locked" or "already_acknowledged" or "followup_closed" or "not_submitted" => StatusCodes.Status409Conflict,
+            "version_mismatch" => StatusCodes.Status412PreconditionFailed,
             _ => StatusCodes.Status400BadRequest,
         };
         var message = e.Detail is null ? Text.Get(caller.Language, "error." + e.Key) : Text.Format(caller.Language, "error." + e.Key, e.Detail);

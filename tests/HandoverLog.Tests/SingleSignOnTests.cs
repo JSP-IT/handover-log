@@ -660,6 +660,12 @@ public sealed partial class SingleSignOnTests(SsoOnlyFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
         Assert.Equal("Bearer", missing.Headers.WwwAuthenticate.Single().Scheme);
         Assert.Equal("no-store", missing.Headers.CacheControl!.ToString());
+        // Problem details with the code and a message in the language of Accept-Language.
+        var english = await SuiteEndpointTests.ProblemAsync(missing, "unauthorized");
+        Assert.StartsWith("Sign in through single sign-on", english.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal((401, "A bearer token is required."), (english.GetProperty("status").GetInt32(), english.GetProperty("title").GetString()));
+        var finnish = await SuiteEndpointTests.ProblemAsync(await SummaryAsync(null, "fi-FI,fi;q=0.9"), "unauthorized");
+        Assert.StartsWith("Kirjaudu kertakirjautumisella", finnish.GetProperty("message").GetString(), StringComparison.Ordinal);
 
         var admin = FakeOidcProvider.Person("sub-summary-admin", "summary.admin@example.com", "admin");
         var bad = new Dictionary<string, string>
@@ -676,11 +682,14 @@ public sealed partial class SingleSignOnTests(SsoOnlyFixture fixture) : IClassFi
             var response = await SummaryAsync(token);
             Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{problem}: {response.StatusCode}");
             Assert.Contains("invalid_token", response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+            await SuiteEndpointTests.ProblemAsync(response, "invalid_token");
         }
 
-        var noRole = await SummaryAsync(provider.Sign(FakeOidcProvider.Person("sub-summary-none", "summary.none@example.com", "viewer")));
+        var noRole = await SummaryAsync(provider.Sign(FakeOidcProvider.Person("sub-summary-none", "summary.none@example.com", "viewer")), "fi");
         Assert.Equal(HttpStatusCode.Forbidden, noRole.StatusCode);
         Assert.Equal("no-store", noRole.Headers.CacheControl!.ToString());
+        Assert.Equal("Sinulla ei ole pääsyä tähän sovellukseen. Pyydä pääsyä ylläpitäjältä.",
+            (await SuiteEndpointTests.ProblemAsync(noRole, "forbidden")).GetProperty("message").GetString());
     }
 
     [Fact]
