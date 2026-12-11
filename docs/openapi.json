@@ -4,7 +4,7 @@
     "title": "Handover Log API",
     "version": "1.0.0",
     "summary": "Versioned integration API of Handover Log for checklist apps, business calendars and other systems.",
-    "description": "The integration API of Handover Log (Vuoronvaihto), under `/api/v1`.\n\nConventions:\n\n- JSON in UTF-8, field names in camelCase. Clients ignore fields they do not know, and the API ignores request fields it does not know.\n- Ids are UUIDs that never change. URLs are for people; never use them as ids.\n- Dates are `YYYY-MM-DD`; timestamps are RFC 3339 in UTC.\n- Lists are `{\"items\": [...], \"nextCursor\": ...}`; `nextCursor` is null on the last page.\n- Errors are `{\"error\": code, \"message\": text}`; the code is never translated, the message follows `Accept-Language` (`fi` or `en`).\n- Every response carries `Cache-Control: no-store`.\n- The representations name no people. Whether a handover has been acknowledged is visible, not who acknowledged it.\n\nAuthentication: `Authorization: Bearer <API key>` with a key that an administrator creates on the Integrations page (`hlk_…`, read or read and write), or, when single sign-on is configured, a person's access token whose audience contains the app's client id. A person's token has the person's own permissions.",
+    "description": "The integration API of Handover Log (Vuoronvaihto), under `/api/v1`.\n\nConventions:\n\n- JSON in UTF-8, field names in camelCase. Clients ignore fields they do not know, and the API ignores request fields it does not know.\n- Ids are UUIDs that never change. URLs are for people; never use them as ids.\n- Dates are `YYYY-MM-DD`; timestamps are RFC 3339 in UTC.\n- Lists are `{\"items\": [...], \"nextCursor\": ...}`; `nextCursor` is null on the last page.\n- Errors are `{\"error\": code, \"message\": text}`; the code is never translated, the message follows `Accept-Language` (`fi` or `en`).\n- Every response carries `Cache-Control: no-store`.\n- Handovers and follow-ups have a `version`; an answer about one of them sends it as `ETag: \"<version>\"`, and completing a follow-up accepts `If-Match` (412 `version_mismatch` when it is stale).\n- The representations name no people. Whether a handover has been acknowledged is visible, not who acknowledged it.\n\nAuthentication: `Authorization: Bearer <API key>` with a key that an administrator creates on the Integrations page (`hlk_…`, read or read and write), or, when single sign-on is configured, a person's access token whose audience contains the app's client id. A person's token has the person's own permissions.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -195,6 +195,7 @@
           { "$ref": "#/components/parameters/IdempotencyKey" }
         ],
         "requestBody": {
+          "description": "The handover: team, title, the shift's start and end, and optionally sections, activities, follow-ups and the source record.",
           "required": true,
           "content": {
             "application/json": {
@@ -222,14 +223,19 @@
         },
         "responses": {
           "200": {
-            "description": "A repeat of an earlier request with the same `Idempotency-Key` and body: the handover created then.",
-            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "description": "A repeat of an earlier request with the same `Idempotency-Key`, method, path and body: the handover created then.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" },
+              "ETag": { "$ref": "#/components/headers/ETag" },
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
           },
           "201": {
             "description": "The handover was created and submitted.",
             "headers": {
               "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" },
+              "ETag": { "$ref": "#/components/headers/ETag" },
               "Location": { "description": "The address of the new handover in the API.", "schema": { "type": "string" } }
             },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
@@ -255,7 +261,10 @@
         "responses": {
           "200": {
             "description": "The handover.",
-            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" },
+              "ETag": { "$ref": "#/components/headers/ETag" }
+            },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Handover" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
@@ -295,13 +304,15 @@
         "tags": ["Follow-ups"],
         "operationId": "completeFollowUp",
         "summary": "Mark a follow-up done",
-        "description": "Marks an open follow-up done, with an optional note. Completing a follow-up that is already done changes nothing and answers 200. Needs write access; accepts `Idempotency-Key`.",
+        "description": "Marks an open follow-up done, with an optional note. Completing a follow-up that is already done changes nothing and answers 200. Needs write access; accepts `Idempotency-Key`. With `If-Match` the follow-up is completed only if its current version is the one that was read; otherwise the answer is 412 `version_mismatch` and nothing changes.",
         "parameters": [
           { "$ref": "#/components/parameters/AcceptLanguage" },
           { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/IfMatch" },
           { "name": "id", "in": "path", "required": true, "description": "The follow-up's id.", "schema": { "type": "string", "format": "uuid" } }
         ],
         "requestBody": {
+          "description": "An optional note; the body may also be empty.",
           "required": false,
           "content": {
             "application/json": {
@@ -313,7 +324,11 @@
         "responses": {
           "200": {
             "description": "The follow-up.",
-            "headers": { "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" } },
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/CacheControlNoStore" },
+              "ETag": { "$ref": "#/components/headers/ETag" },
+              "Idempotent-Replayed": { "$ref": "#/components/headers/IdempotentReplayed" }
+            },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FollowUp" } } }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
@@ -321,6 +336,8 @@
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "$ref": "#/components/responses/Conflict" },
+          "412": { "$ref": "#/components/responses/PreconditionFailed" },
+          "413": { "$ref": "#/components/responses/TooLarge" },
           "422": { "$ref": "#/components/responses/IdempotencyKeyReused" }
         }
       }
@@ -468,8 +485,14 @@
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "description": "Makes a retry safe for 24 hours: the same key and body answer as the first request did, without doing the work again.",
+        "description": "Makes a retry safe for 24 hours. Keys are kept per caller (API key or person). The same key with the same method, path and body answers as the first request did, with `Idempotent-Replayed: true` and 201 replayed as 200, without doing the work again; the same key with another body or on another endpoint answers 422 `idempotency_key_reused`.",
         "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,80}$" }
+      },
+      "IfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "description": "The `ETag` that was read, such as `\"2\"`, a comma-separated list of them, or `*`. The change is made only if the current version is among them (strong comparison); otherwise 412 `version_mismatch`.",
+        "schema": { "type": "string", "examples": ["\"2\""] }
       },
       "Limit": {
         "name": "limit",
@@ -488,6 +511,14 @@
       "CacheControlNoStore": {
         "description": "Responses are never cached.",
         "schema": { "type": "string", "const": "no-store" }
+      },
+      "ETag": {
+        "description": "The resource's `version` as a strong entity tag, such as `\"2\"`. Send it back in `If-Match`.",
+        "schema": { "type": "string", "pattern": "^\"[1-9][0-9]*\"$" }
+      },
+      "IdempotentReplayed": {
+        "description": "`true` on an answer replayed for a repeated `Idempotency-Key`.",
+        "schema": { "type": "string", "const": "true" }
       }
     },
     "responses": {
@@ -541,6 +572,15 @@
         "description": "The body is larger than 1 MB.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       },
+      "PreconditionFailed": {
+        "description": "`If-Match` does not match the current version: nothing was changed. Read the resource again.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" },
+            "examples": { "stale": { "value": { "error": "version_mismatch", "message": "This has changed since you read it: If-Match does not match the current version. Read it again." } } }
+          }
+        }
+      },
       "IdempotencyKeyReused": {
         "description": "The `Idempotency-Key` was used with another request.",
         "content": {
@@ -553,6 +593,7 @@
     },
     "schemas": {
       "Error": {
+        "description": "An error answer: a stable code and a message in the language of Accept-Language, as the JSP-IT interoperability standard describes errors.",
         "type": "object",
         "required": ["error", "message"],
         "properties": {
@@ -562,6 +603,7 @@
         }
       },
       "Ref": {
+        "description": "A reference to a team or a work area: its id and name.",
         "type": "object",
         "required": ["id", "name"],
         "properties": {
@@ -569,10 +611,11 @@
           "name": { "type": "string" }
         }
       },
-      "Priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
-      "HandoverStatus": { "type": "string", "enum": ["draft", "submitted", "acknowledged"] },
-      "FollowUpStatus": { "type": "string", "enum": ["open", "done", "cancelled"] },
+      "Priority": { "description": "Priority of a handover or a follow-up.", "type": "string", "enum": ["normal", "high", "urgent"] },
+      "HandoverStatus": { "description": "Status of a handover. Drafts are visible only to their author.", "type": "string", "enum": ["draft", "submitted", "acknowledged"] },
+      "FollowUpStatus": { "description": "Status of a follow-up.", "type": "string", "enum": ["open", "done", "cancelled"] },
       "WorkArea": {
+        "description": "A work area of a team, such as a cold room or a lobby.",
         "type": "object",
         "required": ["id", "name", "active"],
         "properties": {
@@ -582,6 +625,7 @@
         }
       },
       "Team": {
+        "description": "A team, with its time zone and work areas.",
         "type": "object",
         "required": ["id", "name", "description", "timeZone", "active", "workAreas"],
         "properties": {
@@ -594,6 +638,7 @@
         }
       },
       "TeamList": {
+        "description": "All the teams the caller sees, in one page.",
         "type": "object",
         "required": ["items", "nextCursor"],
         "properties": {
@@ -602,6 +647,7 @@
         }
       },
       "TemplateSection": {
+        "description": "A section of a template: free text (notes) or a checklist, with guidance for the writer.",
         "type": "object",
         "required": ["title", "kind", "guidance", "required", "items"],
         "properties": {
@@ -613,6 +659,7 @@
         }
       },
       "Template": {
+        "description": "A handover template, for every team (team null) or for one team.",
         "type": "object",
         "required": ["id", "name", "description", "team", "sections"],
         "properties": {
@@ -624,6 +671,7 @@
         }
       },
       "TemplateList": {
+        "description": "The active templates the caller sees, in one page.",
         "type": "object",
         "required": ["items", "nextCursor"],
         "properties": {
@@ -632,6 +680,7 @@
         }
       },
       "HandoverSummary": {
+        "description": "A handover in a list, without its content. The same shape is the handover in the data of events.",
         "type": "object",
         "required": ["id", "team", "workArea", "title", "shiftLabel", "shiftStart", "shiftEnd", "priority", "status", "submittedAt", "acknowledgedAt", "version", "url"],
         "properties": {
@@ -651,6 +700,7 @@
         }
       },
       "HandoverPage": {
+        "description": "One page of handovers, the latest shift end first.",
         "type": "object",
         "required": ["items", "nextCursor"],
         "properties": {
@@ -659,6 +709,7 @@
         }
       },
       "ChecklistItem": {
+        "description": "An item of a checklist section and whether it was ticked.",
         "type": "object",
         "required": ["label", "checked"],
         "properties": {
@@ -667,6 +718,7 @@
         }
       },
       "Section": {
+        "description": "A section of a handover: text (notes) or checklist items.",
         "type": "object",
         "required": ["title", "kind", "required", "text", "items"],
         "properties": {
@@ -678,6 +730,7 @@
         }
       },
       "Activity": {
+        "description": "An activity of the shift, done or still open.",
         "type": "object",
         "required": ["text", "done"],
         "properties": {
@@ -687,6 +740,7 @@
         }
       },
       "Amendment": {
+        "description": "A correction added to an acknowledged handover, with its reason; it is acknowledged on its own.",
         "type": "object",
         "required": ["id", "createdAt", "reason", "text", "acknowledged", "acknowledgedAt"],
         "properties": {
@@ -699,6 +753,7 @@
         }
       },
       "Source": {
+        "description": "The record of another app that the handover came from, such as a checklist run.",
         "type": "object",
         "properties": {
           "app": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 40, "description": "The other app's id, such as business-checklists." },
@@ -707,6 +762,7 @@
         }
       },
       "FollowUp": {
+        "description": "A follow-up responsibility from a handover. Who is responsible is not shown, only whether someone is.",
         "type": "object",
         "required": ["id", "handoverId", "title", "priority", "status", "dueDate", "assigned", "completedAt", "version"],
         "properties": {
@@ -722,6 +778,7 @@
         }
       },
       "FollowUpPage": {
+        "description": "One page of follow-ups, oldest first.",
         "type": "object",
         "required": ["items", "nextCursor"],
         "properties": {
@@ -730,6 +787,7 @@
         }
       },
       "Handover": {
+        "description": "A handover with its content: sections, activities, follow-ups and amendments.",
         "type": "object",
         "required": ["id", "team", "workArea", "title", "shiftLabel", "shiftStart", "shiftEnd", "priority", "status", "summary", "createdAt", "submittedAt",
           "acknowledgedAt", "version", "source", "sections", "activities", "followUps", "amendments", "url"],
@@ -757,6 +815,7 @@
         }
       },
       "HandoverInput": {
+        "description": "A handover to create and submit. Unknown fields are ignored.",
         "type": "object",
         "required": ["team", "title", "shiftStart", "shiftEnd"],
         "properties": {
@@ -802,12 +861,14 @@
         }
       },
       "CompleteInput": {
+        "description": "An optional note for completing a follow-up.",
         "type": "object",
         "properties": {
           "note": { "type": ["string", "null"], "maxLength": 1000 }
         }
       },
       "CalendarItem": {
+        "description": "A shift (kind shift, with start and end) or the due day of an open follow-up (kind followup_due, with date).",
         "type": "object",
         "required": ["id", "kind", "title", "team", "start", "end", "date", "status", "priority", "handoverId", "url"],
         "properties": {
@@ -825,6 +886,7 @@
         }
       },
       "CalendarList": {
+        "description": "The calendar items of a range of days, sorted by time, in one page.",
         "type": "object",
         "required": ["items", "nextCursor"],
         "properties": {

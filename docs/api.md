@@ -8,8 +8,9 @@ Handover Log has two kinds of machine interfaces:
 - the **JSP-IT Business Suite endpoints** under `/api/suite`, which exist only with single sign-on (see the end of
   this page).
 
-Both follow the JSP-IT interoperability conventions. Nothing in this page needs another JSP-IT app: any system that
-speaks HTTPS and JSON can use the API.
+Both follow the [JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md)
+1.0.0 (see the README's *Interoperability* section for the areas and their tests). Nothing in this page needs
+another JSP-IT app: any system that speaks HTTPS and JSON can use the API.
 
 ## Authentication
 
@@ -93,16 +94,42 @@ Items of kind `shift` have `start` and `end`; items of kind `followup_due` have 
 
 ## Idempotent writes
 
-The two `POST` endpoints accept an `Idempotency-Key` header (`^[A-Za-z0-9_.:-]{1,80}$`), scoped to the caller and
-the endpoint and kept for 24 hours:
+The two `POST` endpoints accept an `Idempotency-Key` header. A value that does not match `^[A-Za-z0-9_.:-]{1,80}$`
+answers `400 idempotency_key_invalid`.
 
-- the same key with the same body answers what the first request answered (a `201` becomes `200`, with the header
-  `Idempotent-Replayed: true`), without doing the work again;
-- the same key with another body answers `422 idempotency_key_reused`;
-- a key whose first request is still running answers `409 idempotency_key_in_use`.
+- **Scope: the caller.** Keys are kept per caller: each API key, and each person with an access token, has keys of
+  its own, so two callers never meet each other's keys. The key is not scoped to the endpoint.
+- **Fingerprint: method, path and body.** With the key the app stores the SHA-256 of the method, the path (without
+  the query string) and the exact bytes of the body. So the same key with another request answers
+  `422 idempotency_key_reused`: another body (also the same JSON with other spacing), another endpoint, or the same
+  endpoint for another follow-up. Use a new key for every operation.
+- **Repeat.** The same key with the same method, path and body answers what the first request answered, with the
+  header `Idempotent-Replayed: true`, without doing the work again. A `201 Created` is replayed as `200` (with the
+  same body and `ETag`, without `Location`); other answers, also refusals such as `400`, `404` or `412`, are replayed
+  with their own status.
+- **Still running.** A key whose first request has not finished answers `409 idempotency_key_in_use`; retry after a
+  moment. Two requests with one key at the same moment do the work once.
+- **Failures.** If the first request fails on the server (a `5xx`), the key is forgotten at once, so a retry does
+  the work. Requests refused before the key is looked at store nothing: `401`, `403`, a body over 1 MB (`413`) and
+  an invalid key.
+- **Lifetime.** A key is kept for 24 hours from its first request; after that the same key starts a new request.
 
 Derive the key from the source record (such as `checklists:run:<run id>`) so that a retry after a restart is still
 safe. Completing a follow-up that is already done answers `200` without a key too.
+
+## Versions and concurrent changes
+
+Handovers and follow-ups have a `version`, an integer that starts at 1 and grows with every change (an
+acknowledgement, an amendment, a completed follow-up). The answers about one resource also send it as an entity
+tag, `ETag: "<version>"`: `GET /api/v1/handovers/{id}`, the handover created by `POST /api/v1/handovers` and the
+follow-up answered by `POST /api/v1/follow-ups/{id}/complete` (also when they are replayed). Lists carry the
+`version` of each item in the body only.
+
+`POST /api/v1/follow-ups/{id}/complete` accepts `If-Match` with the tag that was read, such as `If-Match: "2"`, a
+list of tags, or `*` for any version. If the follow-up's current version is not among them, the answer is
+`412 version_mismatch` and nothing changes: read the follow-up again and decide. The comparison is strong, as HTTP
+requires for `If-Match`: a weak tag (`W/"2"`) or a version without quotes never matches. Without `If-Match` the
+request works as before. `If-Match` is not used when a handover is created, because there is nothing to compare yet.
 
 ## Error codes
 
@@ -113,6 +140,7 @@ safe. Completing a follow-up that is already done answers `200` without a key to
 | 403 | `insufficient_scope`, `forbidden` (also a person without access to the app) |
 | 404 | `not_found` (also for what the caller may not see) |
 | 409 | `conflict`, `followup_closed`, `idempotency_key_in_use` |
+| 412 | `version_mismatch` (`If-Match` does not match the current version) |
 | 413 | `too_large` (bodies over 1 MB) |
 | 422 | `idempotency_key_reused` |
 | 503 | `unavailable` (the identity provider cannot be reached to check a token) |
@@ -191,6 +219,19 @@ only a person's access token (not API keys), and answer `404` when single sign-o
 | `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it |
 | `GET /api/suite/export` | All the organisation's data as one versioned JSON document (administrators) |
 | `GET`, `POST /api/suite/import` | Whether an import is possible; import an export into an empty installation (administrators) |
+
+Their error bodies carry `error` (a stable code, never translated) and `message` (in the language of
+`Accept-Language`), as those of `/api/v1` do, with the statuses of the suite contract:
+
+- The checks answer RFC 9457 problem details (`application/problem+json`) with `error` and `message` as extension
+  members next to `type`, `title` (in English) and `status`: 401 `unauthorized` or `invalid_token` (with
+  `WWW-Authenticate: Bearer`), 403 `forbidden` (no role in the app, or not an administrator), 400 `validation` (a
+  parameter such as `date`, `from`, `to` or `tz`; the `title` says which) and 503 `unavailable` (the identity
+  provider cannot be reached).
+- The import answers the JSON objects of the suite contract, with `message` added: 400
+  `{"error": "unsupported_format", "message": …}`, 400 `{"error": "invalid_document", "message": …, "detail": …}`
+  (the `detail` in English says what is wrong) and 409 `{"error": "not_empty", "message": …, "blocking": {…}}`.
+- Without single sign-on the endpoints do not exist and answer an empty `404`.
 
 ## Versioning
 
