@@ -6,6 +6,32 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-11
+
+Conformance with version 1.0.0 of the JSP-IT application interoperability standard.
+
+### Added
+
+- `ETag` with the version on a handover and on the answers of both writes of the integration API; completing a
+  follow-up accepts `If-Match` and answers `412 version_mismatch` when the follow-up changed in between.
+- `Email__Password_FILE` reads the SMTP password from a file (for example a Docker secret), like
+  `OIDC_CLIENT_SECRET_FILE`.
+- An *Interoperability* section in the README: the areas of the standard the app adopts and the tests of each.
+- Tests that check every emitted event against the standard's event schema, and every example of the OpenAPI
+  document against its schema; a CI step that lints the OpenAPI document with the standard's rules.
+
+### Changed
+
+- The error answers of the JSP-IT Business Suite endpoints (`/api/suite`) now carry a stable `error` code and a
+  translated `message`, as the API does: problem details where they were used before, and `{"error", "message"}`
+  (with `detail` where there is one) from the import. The HTTP statuses are unchanged.
+- The OpenAPI document describes every schema and the `ETag`, `If-Match` and `Idempotent-Replayed` headers.
+
+### Fixed
+
+- The API documentation now says what an `Idempotency-Key` covers: it belongs to the caller, not to one endpoint,
+  and the same key with another method, path or body answers `422 idempotency_key_reused`.
+
 ## [0.1.1] - 2026-12-11
 
 A security update.
@@ -48,6 +74,7 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/JSP-IT/handover-log/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/JSP-IT/handover-log/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JSP-IT/handover-log/releases/tag/v0.1.0

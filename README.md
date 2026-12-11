@@ -20,9 +20,10 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 
 ![Inbox: a handover waiting for acknowledgement, the person's follow-ups and the team's latest shifts](docs/screenshots/home.png)
 
-> **Status: v0.1.1.** The complete handover workflow, templates, follow-ups, amendments, history,
+> **Status: v0.1.2.** The complete handover workflow, templates, follow-ups, amendments, history,
 > reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints, and a versioned integration API
-> with webhooks. See the [changelog](CHANGELOG.md).
+> with webhooks, following version 1.0.0 of the JSP-IT interoperability standard (see
+> [Interoperability](#interoperability)). See the [changelog](CHANGELOG.md).
 
 ## Contents
 
@@ -36,6 +37,7 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 - [Configuration](#configuration)
 - [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
 - [Integration API and webhooks](#integration-api-and-webhooks)
+- [Interoperability](#interoperability)
 - [Privacy and retention](#privacy-and-retention)
 - [Security](#security)
 - [Backup and restore](#backup-and-restore)
@@ -122,7 +124,7 @@ the `data` volume. The container runs as a non-root user in a minimal ("chiseled
 health check.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/handover-log:<version>` (for example `0.1.1`, or `0.1` for the latest 0.1 release).
+`ghcr.io/jsp-it/handover-log:<version>` (for example `0.1.2`, or `0.1` for the latest 0.1 release).
 
 To use PostgreSQL instead of SQLite:
 
@@ -234,6 +236,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `Email__Host`, `Email__Port` | , `587` | SMTP server. Email is off while `Host` or `From` is empty. |
 | `Email__Security` | `Auto` | `Auto`, `StartTls`, `SslOnConnect` or `None`. |
 | `Email__Username`, `Email__Password` | | SMTP credentials, if the server needs them. |
+| `Email__Password_FILE` | | A file that holds the SMTP password, such as a Docker secret, used when `Email__Password` is empty. It is read at the start and trimmed; a file that cannot be read stops the start. |
 | `Email__From`, `Email__FromName` | , `Handover Log` | Sender of the notifications. |
 | `Email__AppUrl` | | Public address of the application, used for links in emails, and as `PUBLIC_URL` unless that is set. |
 | `PUBLIC_URL` | (`Email__AppUrl`) | The address people use, for example `https://handovers.example.com`. Needed with `OIDC_ISSUER`; also the base of the `url` fields of the API and the webhooks. |
@@ -305,8 +308,40 @@ delivered with [Standard Webhooks](https://www.standardwebhooks.com/) signatures
 logged for 30 days. The API and the events carry no names or email addresses of people. The event schemas are in
 [docs/events](docs/events/).
 
-The API follows the JSP-IT interoperability conventions. It is tested with automated tests; no other application
-has been connected to it yet.
+Handovers and follow-ups carry a `version`, sent as `ETag`; completing a follow-up accepts `If-Match` and answers
+`412 version_mismatch` when someone changed it in between. The API, the events and the suite endpoints follow the
+JSP-IT interoperability standard; see [below](#interoperability) for what is covered and by which tests. No other
+application has been connected to the API yet.
+
+## Interoperability
+
+Handover Log adopts areas 1–10 of the
+[JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md),
+version **1.0.0**:
+
+- **API:** the OpenAPI 3.1 document [docs/openapi.json](docs/openapi.json), served at `/api/v1/openapi.json`, and
+  [docs/api.md](docs/api.md).
+- **Events:** the list of event types in [docs/api.md](docs/api.md#webhook-events), and a JSON Schema of each type
+  and its `data` in [docs/events](docs/events/).
+- The copies of the standard's schemas and lint rules that the tests use are in
+  [tests/HandoverLog.Tests/Interoperability](tests/HandoverLog.Tests/Interoperability/).
+
+| Area | In Handover Log | Tests |
+| --- | --- | --- |
+| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls no other app; webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
+| 2. Versioned REST APIs and OpenAPI | `/api/v1` described in OpenAPI 3.1; errors with `error` and `message` (on `/api/suite` too); `{"items", "nextCursor"}` lists; `ETag`, and `If-Match` with `412 version_mismatch`; `Cache-Control: no-store`; unknown request fields ignored. | `ApiTests`, `OpenApiExampleTests` (every example of the document against its schema), `SuiteEndpointTests`, and the CI step that lints the document with vacuum and the standard's ruleset |
+| 3. Identifiers | App id `handover-log`; a random installation id created at the first start; UUIDs for resources and events; people matched by email in an import. | `InteroperabilityTests` (`id`, `source`, `type` and `subject` against `common.schema.json`), `SuiteExportDataTests` (ids kept in a round trip) |
+| 4. Optional OpenID Connect | Authorization code flow with PKCE, `state` and `nonce`; linking by `sub`, then by verified email; bearer tokens for the API with the person's own permissions; `AUTH_LOCAL_LOGIN`. | `SingleSignOnTests`, `SsoLinkingTests`, `SsoIdentityTests`, `SuiteSettingsTests` |
+| 5. Events and webhooks | CloudEvents 1.0 (`fi.jsp-it.handover-log.<entity>.<action>.v1`) with Standard Webhooks signatures; off by default; retries for about a day; a delivery log. | `InteroperabilityTests` (every emitted event against the standard's `event.schema.json` and its type's schema), `WebhookSignatureTests` (the standard's test vectors), `WebhookDeliveryTests`, `EventSchemaTests` |
+| 6. Idempotency and retries | `Idempotency-Key` on both `POST` endpoints, per caller, with a fingerprint of the method, path and body; `Idempotent-Replayed: true` on a repeat. | `ApiTests.A_checklist_app_creates_a_handover_once_per_idempotency_key`, `ApiTests.Requests_at_the_same_moment_with_one_key_create_one_handover`, `IdempotencyStoreTests` |
+| 7. Data import and export | The whole installation as `handover-log-suite-export` (`formatVersion` 1) through the suite endpoints; each person's data as JSON; CSV files in each language's convention; PDF only for reading. | `SuiteExportDataTests`, `SuiteEndpointTests.The_suite_moves_the_data_to_an_empty_app`, `HttpTests.Personal_data_export_contains_only_the_signed_in_user`, `ReportTests` |
+| 8. Finnish and English | Every page, email, PDF, CSV heading and API message in both; the page's `lang` follows its language; dates and numbers with the platform's locale data. | `LocalizationTests` (the keys of both languages), `HttpTests.The_signed_in_users_language_wins_over_the_browsers`, `ReportTests`, and the Finnish messages checked in `ApiTests` and `SuiteEndpointTests` |
+| 9. Accessibility and user interface | The standard's target WCAG 2.2 AA, in the light and dark themes; the link to the suite with `SUITE_URL`; a translated explanation for a person without access. | `SingleSignOnTests.People_without_access_are_refused_with_a_translated_page_and_no_session`; `scripts/screenshots.mjs` checks the main pages with axe-core (WCAG 2.1 A and AA rules, both themes), run before a release, not in CI |
+| 10. Security, privacy and tenant isolation | One organisation per installation (no tenants); permissions checked on the server for every request; webhook addresses checked against server-side request forgery; keys hashed and secrets encrypted, never logged or exported; retention periods. | `PermissionTests`, `ProtectionTests`, `HttpTests` (security headers, cookies, CSRF), `WebhookSignatureTests.Only_https_addresses_of_allowed_networks_are_accepted`, `WebhookDeliveryTests.Keys_and_secrets_are_shown_once_and_never_stored_exported_or_audited_in_plain_text`, `RetentionTests` |
+
+Limits: the examples of the OpenAPI document are validated against its schemas, but the answers of the running app
+are checked field by field in `ApiTests`, not against those schemas. No other application has been connected to
+the API or the webhooks yet. The accessibility check is automated, not an audit.
 
 ## Privacy and retention
 
