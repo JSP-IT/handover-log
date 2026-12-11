@@ -45,12 +45,19 @@ public static class SuiteFeed
             }
             if (!TryGetDay(date, tz, settings.Clock, time, out var clock, out var day, out var problem))
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: problem);
+                return Invalid(language, problem);
             }
 
             var items = await ItemsAsync(Actor.For(user), day, clock, dbFactory, language, suite.PublicUrl, ct);
             return Results.Json(new FeedResponse(1, SuiteSummary.App, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), items));
         }).AllowAnonymous();
+
+    /// <summary>
+    /// 400 <c>validation</c> for a parameter of a suite endpoint: the problem in English as the title, as before, and
+    /// the translated <c>message</c>.
+    /// </summary>
+    public static IResult Invalid(string language, string problem) =>
+        SuiteErrors.Problem(StatusCodes.Status400BadRequest, "validation", Text.Get(language, "error.api_validation"), problem);
 
     /// <summary>
     /// The person's day, as on the start page. Agenda: their open follow-ups due on the day. Activity, up to now:

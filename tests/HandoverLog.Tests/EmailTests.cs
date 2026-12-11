@@ -2,6 +2,8 @@ using HandoverLog.Domain;
 using HandoverLog.Email;
 using HandoverLog.Handovers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MimeKit;
@@ -85,5 +87,58 @@ public sealed class EmailTests : IAsyncLifetime
             await db.Handovers.ExecuteUpdateAsync(s => s.SetProperty(h => h.IsDemo, true));
         }
         Assert.Empty(await notifier.BuildAsync(new HandoverEvent(HandoverEventKind.Submitted, handover.Id), default));
+    }
+}
+
+/// <summary>The SMTP password from a file (Email__Password_FILE), as OIDC_CLIENT_SECRET_FILE works.</summary>
+public sealed class EmailSettingsTests
+{
+    private static IConfiguration Config(Dictionary<string, string?> values) => new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+
+    [Fact]
+    public void The_password_is_read_from_a_file_when_it_is_not_set_directly()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, "smtp-from-file\n");
+            Assert.Equal("smtp-from-file", EmailOptions.PasswordFromFile(Config(new() { ["Email:Password_FILE"] = file })));
+            // The password itself wins, as OIDC_CLIENT_SECRET wins over OIDC_CLIENT_SECRET_FILE.
+            Assert.Null(EmailOptions.PasswordFromFile(Config(new() { ["Email:Password"] = "direct", ["Email:Password_FILE"] = file })));
+            Assert.Null(EmailOptions.PasswordFromFile(Config([])));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void A_password_file_that_cannot_be_read_stops_the_start()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), $"hl-missing-{Guid.NewGuid():N}");
+        var e = Assert.Throws<InvalidOperationException>(() => EmailOptions.PasswordFromFile(Config(new() { ["Email:Password_FILE"] = missing })));
+        Assert.Contains("Email__Password_FILE cannot be read", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_running_app_sends_with_the_password_from_the_file()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, "  smtp-secret  \n");
+            await using var app = new AppFactory
+            {
+                SampleData = false,
+                Settings = new Dictionary<string, string> { ["Email:Host"] = "smtp.example.com", ["Email:Password_FILE"] = file },
+            };
+            var options = app.Services.GetRequiredService<IOptions<EmailOptions>>().Value;
+            Assert.Equal(("smtp.example.com", "smtp-secret"), (options.Host, options.Password));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 }

@@ -2,6 +2,7 @@ using HandoverLog.Auth;
 using HandoverLog.Data;
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
+using HandoverLog.Localization;
 using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Suite;
@@ -22,6 +23,8 @@ public static class SuiteDemo
 
     private const string Refusal = "Only administrators can add or remove the demo data.";
 
+    private static readonly Func<string, string> RefusalMessage = language => Text.Get(language, "error.suite_demo_admin");
+
     public static void MapSuiteDemo(this IEndpointRouteBuilder app)
     {
         app.MapGet(Path, async (HttpContext http, SuiteSettings suite, AccountService accounts, IDbContextFactory<HandoverDbContext> dbFactory,
@@ -40,14 +43,14 @@ public static class SuiteDemo
         app.MapPost(Path, async (HttpContext http, SuiteSettings suite, AccountService accounts, IDbContextFactory<HandoverDbContext> dbFactory,
             SettingsService settings, HandoverChanges changes, TimeProvider time, IConfiguration configuration, string? tz, CancellationToken ct) =>
         {
-            var (user, language, error) = await AuthorizeAdminAsync(http, suite, accounts, configuration, Refusal, ct);
+            var (user, language, error) = await AuthorizeAdminAsync(http, suite, accounts, configuration, Refusal, RefusalMessage, ct);
             if (user is null)
             {
                 return error;
             }
             if (SuiteFeed.ClockFor(tz, settings.Clock, time) is not { } clock)
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: SuiteFeed.ZoneProblem);
+                return SuiteFeed.Invalid(language, SuiteFeed.ZoneProblem);
             }
 
             // An earlier set goes first, so there is always exactly one.
@@ -59,7 +62,7 @@ public static class SuiteDemo
         app.MapDelete(Path, async (HttpContext http, SuiteSettings suite, AccountService accounts, IDbContextFactory<HandoverDbContext> dbFactory,
             HandoverChanges changes, IConfiguration configuration, CancellationToken ct) =>
         {
-            var (user, _, error) = await AuthorizeAdminAsync(http, suite, accounts, configuration, Refusal, ct);
+            var (user, _, error) = await AuthorizeAdminAsync(http, suite, accounts, configuration, Refusal, RefusalMessage, ct);
             if (user is null)
             {
                 return error;
@@ -71,13 +74,16 @@ public static class SuiteDemo
         }).AllowAnonymous();
     }
 
-    /// <summary>The checks of the suite endpoints, and the app's administrator role (from the access token).</summary>
+    /// <summary>
+    /// The checks of the suite endpoints, and the app's administrator role (from the access token). Others get 403
+    /// <c>forbidden</c> with <paramref name="refusal"/> as the title and the translated message.
+    /// </summary>
     internal static async Task<(User? User, string Language, IResult Error)> AuthorizeAdminAsync(HttpContext http, SuiteSettings suite,
-        AccountService accounts, IConfiguration configuration, string refusal, CancellationToken ct)
+        AccountService accounts, IConfiguration configuration, string refusal, Func<string, string> message, CancellationToken ct)
     {
         var (user, language, error) = await SuiteSummary.AuthorizeAsync(http, suite, accounts, configuration, ct);
         return user is { IsAdmin: false }
-            ? (null, language, Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: refusal))
+            ? (null, language, SuiteErrors.Problem(StatusCodes.Status403Forbidden, "forbidden", message(language), refusal))
             : (user, language, error);
     }
 

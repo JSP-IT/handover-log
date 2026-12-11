@@ -503,14 +503,33 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
     private string Token(string subject = "export-boss", string role = "admin") =>
         provider.Sign(FakeOidcProvider.Person(subject, subject + "@example.com", role));
 
-    private static async Task<HttpResponseMessage> SendAsync(AppFactory app, HttpMethod method, string path, string? token, HttpContent? content = null)
+    private static async Task<HttpResponseMessage> SendAsync(AppFactory app, HttpMethod method, string path, string? token, HttpContent? content = null,
+        string? language = null)
     {
         using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = content };
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        if (language is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Accept-Language", language);
+        }
         return await SingleSignOnTests.Client(app).SendAsync(request);
+    }
+
+    /// <summary>
+    /// A refusal of the checks of a suite endpoint: RFC 9457 problem details (<c>application/problem+json</c>) with the
+    /// <c>error</c> code and a <c>message</c> as extension members.
+    /// </summary>
+    internal static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, string code)
+    {
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(code, body.GetProperty("error").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()), code);
+        Assert.Equal((int)response.StatusCode, body.GetProperty("status").GetInt32());
+        return body;
     }
 
     private async Task<string> ExportAsync(AppFactory app)
@@ -551,10 +570,18 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         var get = await SendAsync(app, HttpMethod.Get, SuiteDemo.Path, employee);
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         Assert.Equal("""{"contract":1,"app":"handover-log","demo":{"present":false,"items":0}}""", (await get.Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, employee)).StatusCode);
+        var notAdmin = await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, employee, language: "fi");
+        Assert.Equal(HttpStatusCode.Forbidden, notAdmin.StatusCode);
+        var refusal = await ProblemAsync(notAdmin, "forbidden");
+        Assert.Equal(("Vain pääkäyttäjät voivat lisätä tai poistaa esittelytiedot.", "Only administrators can add or remove the demo data."),
+            (refusal.GetProperty("message").GetString(), refusal.GetProperty("title").GetString()));
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(app, HttpMethod.Delete, SuiteDemo.Path, employee)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, null)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path + "?tz=Mars/Olympus", Token())).StatusCode);
+        var anonymous = await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        await ProblemAsync(anonymous, "unauthorized");
+        var badZone = await SendAsync(app, HttpMethod.Post, SuiteDemo.Path + "?tz=Mars/Olympus", Token());
+        Assert.Equal(HttpStatusCode.BadRequest, badZone.StatusCode);
+        Assert.Equal(SuiteFeed.ZoneProblem, (await ProblemAsync(badZone, "validation")).GetProperty("title").GetString());
 
         var added = await SendAsync(app, HttpMethod.Post, SuiteDemo.Path + "?tz=Europe/Helsinki", Token());
         Assert.Equal(HttpStatusCode.OK, added.StatusCode);
@@ -582,11 +609,15 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         var app = App(sampleData: true);
         foreach (var bad in new[] { "?date=22.3.2027", "?tz=Mars/Olympus" })
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(app, HttpMethod.Get, SuiteFeed.Path + bad, Token())).StatusCode);
+            var response = await SendAsync(app, HttpMethod.Get, SuiteFeed.Path + bad, Token(), language: "fi");
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("Tarkista pyyntö: kenttä puuttuu tai ei kelpaa.", (await ProblemAsync(response, "validation")).GetProperty("message").GetString());
         }
         foreach (var bad in new[] { "", "?from=2027-03-22", "?from=2027-03-22&to=2027-03-21", "?from=2027-01-01&to=2027-06-30" })
         {
-            Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(app, HttpMethod.Get, SuiteAgenda.Path + bad, Token())).StatusCode);
+            var response = await SendAsync(app, HttpMethod.Get, SuiteAgenda.Path + bad, Token());
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("Check the request: a field is missing or not valid.", (await ProblemAsync(response, "validation")).GetProperty("message").GetString());
         }
 
         // The sample warehouse worker has follow-ups of the sample data.
@@ -613,9 +644,11 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
             var missing = await SendAsync(app, method, path, null);
             Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
             Assert.Equal("Bearer", missing.Headers.WwwAuthenticate.Single().Scheme);
+            await ProblemAsync(missing, "unauthorized");
             var refused = await SendAsync(app, method, path, Token("export-employee", "employee"));
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
             Assert.Equal("no-store", refused.Headers.CacheControl!.ToString());
+            Assert.Equal("Only administrators can export or import the data.", (await ProblemAsync(refused, "forbidden")).GetProperty("message").GetString());
         }
     }
 
@@ -640,16 +673,23 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         newer["formatVersion"] = 2;
         var unsupported = await ImportAsync(target, newer);
         Assert.Equal(HttpStatusCode.BadRequest, unsupported.StatusCode);
-        Assert.Equal("""{"error":"unsupported_format"}""", (await unsupported.Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
+        // The import's own errors are the suite contract's {"error", "detail"} objects, with the translated message.
+        Assert.Equal("application/json", unsupported.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("""{"error":"unsupported_format","message":"The document is not an export of Handover Log, or it is from a newer version of the app."}""",
+            (await unsupported.Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
         var broken = document.DeepClone();
         broken["data"]!["handovers"]![0]!["teamId"] = 999;
         var invalid = await ImportAsync(target, broken);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         var problem = await invalid.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("invalid_document", problem.GetProperty("error").GetString());
+        Assert.Equal(("invalid_document", "The export document is not valid. Nothing was imported."),
+            (problem.GetProperty("error").GetString(), problem.GetProperty("message").GetString()));
         Assert.Contains("teamId 999", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
-        var notJson = await SendAsync(target, HttpMethod.Post, SuiteExport.ImportPath, Token(), new StringContent("{", Encoding.UTF8, "application/json"));
+        var notJson = await SendAsync(target, HttpMethod.Post, SuiteExport.ImportPath, Token(), new StringContent("{", Encoding.UTF8, "application/json"), "fi");
         Assert.Equal(HttpStatusCode.BadRequest, notJson.StatusCode);
+        var notJsonBody = await notJson.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("invalid_document", "Vientitiedosto ei kelpaa. Mitään ei tuotu."),
+            (notJsonBody.GetProperty("error").GetString(), notJsonBody.GetProperty("message").GetString()));
         var badRewrite = await ImportAsync(target, document, [new JsonObject { ["from"] = "checklists.old.example", ["to"] = "https://checklists.new.example" }]);
         Assert.Equal(HttpStatusCode.BadRequest, badRewrite.StatusCode);
         Assert.Equal(before.GetRawText(), (await StatusAsync(target)).GetRawText());
@@ -680,7 +720,8 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         var conflict = await ImportAsync(target, document);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         var refusal = await conflict.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("not_empty", refusal.GetProperty("error").GetString());
+        Assert.Equal(("not_empty", "The app already has data of its own. Import only into an empty app."),
+            (refusal.GetProperty("error").GetString(), refusal.GetProperty("message").GetString()));
         Assert.Equal((int)document["counts"]!["handovers"]!, refusal.GetProperty("blocking").GetProperty("handovers").GetInt32());
 
         // An imported person is linked at their first single sign-on.

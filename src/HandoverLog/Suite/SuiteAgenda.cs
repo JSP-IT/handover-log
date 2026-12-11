@@ -30,7 +30,7 @@ public static class SuiteAgenda
             }
             if (!TryGetRange(from, to, tz, settings.Clock, time, out var clock, out var first, out var last, out var problem))
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: problem);
+                return SuiteFeed.Invalid(language, problem);
             }
 
             var items = await ItemsAsync(Actor.For(user), first, last, clock, dbFactory, language, suite.PublicUrl, ct);
