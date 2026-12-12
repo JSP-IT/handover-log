@@ -360,8 +360,8 @@ public sealed class AdminService(IDbContextFactory<HandoverDbContext> dbFactory,
     }
 
     /// <summary>
-    /// Deletes a user who appears in no handover, amendment or follow-up. People in the records are deactivated
-    /// instead, and can be deleted once the retention period has removed those records.
+    /// Deletes a user who appears in no handover, amendment, follow-up or equipment problem. People in the records are
+    /// deactivated instead, and can be deleted once the retention period has removed those records.
     /// </summary>
     public async Task DeleteUserAsync(Actor actor, int id, CancellationToken ct = default)
     {
@@ -391,7 +391,8 @@ public sealed class AdminService(IDbContextFactory<HandoverDbContext> dbFactory,
         ArgumentNullException.ThrowIfNull(db);
         return await db.Handovers.AnyAsync(h => h.AuthorId == userId || h.RecipientId == userId || h.AcknowledgedById == userId, ct)
             || await db.Amendments.AnyAsync(a => a.AuthorId == userId || a.AcknowledgedById == userId, ct)
-            || await db.FollowUps.AnyAsync(f => f.AssigneeId == userId || f.CompletedById == userId, ct);
+            || await db.FollowUps.AnyAsync(f => f.AssigneeId == userId || f.CompletedById == userId, ct)
+            || await db.EquipmentProblems.AnyAsync(p => p.ReportedById == userId, ct);
     }
 
     public sealed record SettingsForm

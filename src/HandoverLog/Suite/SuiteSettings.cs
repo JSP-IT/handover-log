@@ -3,8 +3,8 @@ namespace HandoverLog.Suite;
 /// <summary>
 /// Single sign-on and JSP-IT Business Suite settings (integration contract 1). They are plain configuration keys, so
 /// the environment variables have the same names as in every other app of the suite: OIDC_ISSUER, OIDC_CLIENT_ID,
-/// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL and PUBLIC_URL.
-/// The public address may also come from Email:AppUrl, which the email links already use.
+/// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL, PUBLIC_URL and
+/// SUITE_EQUIPMENT_URL. The public address may also come from Email:AppUrl, which the email links already use.
 /// </summary>
 public sealed class SuiteSettings
 {
@@ -30,8 +30,17 @@ public sealed class SuiteSettings
     /// <summary>The public base URL of the app without a trailing slash, or empty.</summary>
     public string PublicUrl { get; init; } = "";
 
+    /// <summary>
+    /// The internal base URL of Equipment Checkout without a trailing slash, or empty. A handover's page then offers to
+    /// report broken and missing equipment there, with the signed-in person's own access token.
+    /// </summary>
+    public string EquipmentUrl { get; init; } = "";
+
     /// <summary>Single sign-on is on.</summary>
     public bool Enabled => Issuer.Length > 0;
+
+    /// <summary>Equipment problems are reported to Equipment Checkout: SUITE_EQUIPMENT_URL is set and single sign-on is on.</summary>
+    public bool EquipmentEnabled => Enabled && EquipmentUrl.Length > 0;
 
     /// <summary>Password sign-in, the first-run setup page and password management are available.</summary>
     public bool LocalLogin => !Enabled || AllowLocalLogin;
@@ -79,6 +88,12 @@ public sealed class SuiteSettings
             publicUrl = Get("Email:AppUrl");
         }
 
+        var equipmentUrls = SplitUrls(Get("SUITE_EQUIPMENT_URL"));
+        if (equipmentUrls.Count > 1)
+        {
+            errors.Add("SUITE_EQUIPMENT_URL takes the address of one Equipment Checkout");
+        }
+
         var settings = new SuiteSettings
         {
             Issuer = Get("OIDC_ISSUER").TrimEnd('/'),
@@ -88,6 +103,7 @@ public sealed class SuiteSettings
             AllowLocalLogin = localLogin,
             SuiteUrl = Get("SUITE_URL").TrimEnd('/'),
             PublicUrl = publicUrl.TrimEnd('/'),
+            EquipmentUrl = equipmentUrls.Count > 0 ? equipmentUrls[0] : "",
         };
 
         if (settings.Enabled)
@@ -118,9 +134,17 @@ public sealed class SuiteSettings
         {
             errors.Add("SUITE_URL must start with https:// or http://");
         }
+        if (settings.EquipmentUrl.Length > 0 && !IsHttpUrl(settings.EquipmentUrl))
+        {
+            errors.Add("SUITE_EQUIPMENT_URL must start with https:// or http://");
+        }
 
         return errors.Count == 0 ? settings : throw new InvalidOperationException("Invalid configuration: " + string.Join("; ", errors) + ".");
     }
+
+    /// <summary>Comma-separated base URLs, trimmed, without trailing slashes and without empty entries.</summary>
+    public static List<string> SplitUrls(string value) =>
+        [.. (value ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(u => u.TrimEnd('/')).Where(u => u.Length > 0)];
 
     private static bool IsHttpUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);

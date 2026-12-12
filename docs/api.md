@@ -233,6 +233,20 @@ Their error bodies carry `error` (a stable code, never translated) and `message`
   (the `detail` in English says what is wrong) and 409 `{"error": "not_empty", "message": …, "blocking": {…}}`.
 - Without single sign-on the endpoints do not exist and answer an empty `404`.
 
+The export document keeps the equipment problems of each handover in `equipmentProblems` (the item in Equipment
+Checkout, the kind, the note, who reported it and when, and the addresses of the item and of the report there, once
+it has the report); the `urlRewrites` of an import move those addresses too.
+
+### Calls to Equipment Checkout
+
+With `SUITE_EQUIPMENT_URL` set to the internal address of Equipment Checkout (0.3.0 or later) and single sign-on on,
+the app calls the equipment endpoints of the suite contract from the server, as the signed-in person, with the
+person's own access token: `GET /api/suite/equipment?q=…&limit=20` to find an item and
+`POST /api/suite/equipment/{id}/problems` with `Idempotency-Key: handover-log:equipment-problem:<problem uid>` to
+report it. The access and refresh tokens stay in the server's memory, keyed by a random id in the session cookie;
+they are refreshed shortly before they expire and discarded at sign-out. A restart forgets them, and the person is
+asked to sign in again. Each call has a 5-second limit; the answers are checked before anything is stored.
+
 ## Versioning
 
 `/api/v1` changes only compatibly: new endpoints, new optional request fields and new response fields. An

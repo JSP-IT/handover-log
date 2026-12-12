@@ -57,12 +57,13 @@ public static class AuditActions
     public const string WebhookDeleted = "webhook.deleted";
     public const string RetentionDeleted = "retention.deleted";
     public const string DataImported = "data.imported";
+    public const string EquipmentReported = "equipment.reported";
 
     public static readonly IReadOnlyList<string> All =
     [
         HandoverCreated, HandoverUpdated, HandoverSubmitted, HandoverAcknowledged, HandoverAmended, AmendmentAcknowledged, HandoverDeleted,
         FollowUpCompleted, FollowUpCancelled, FollowUpReopened, FollowUpReassigned, TeamSaved, TemplateSaved, UserSaved, UserDeleted,
-        SettingsSaved, ApiKeyCreated, ApiKeyRevoked, WebhookSaved, WebhookDeleted, RetentionDeleted, DataImported,
+        SettingsSaved, ApiKeyCreated, ApiKeyRevoked, WebhookSaved, WebhookDeleted, RetentionDeleted, DataImported, EquipmentReported,
     ];
 }
 

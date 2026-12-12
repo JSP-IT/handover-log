@@ -43,6 +43,9 @@ public sealed partial class LocalizationTests
         Assert.All(Enum.GetNames<FollowUpStatus>(), n => Assert.True(en.ContainsKey("followup_status." + n.ToLowerInvariant()), n));
         Assert.All(Enum.GetNames<UserRole>(), n => Assert.True(en.ContainsKey("user.roles." + n), n));
         Assert.All(AuditActions.All, a => Assert.True(en.ContainsKey("audit." + a), a));
+        Assert.All(Enum.GetNames<EquipmentProblemKind>(), n => Assert.True(en.ContainsKey("equipment.kind." + n.ToLowerInvariant()), n));
+        Assert.All(["sign_in", "no_access", "unsupported", "unavailable", "refused"],
+            k => Assert.True(en.ContainsKey("equipment.error." + k), k));
     }
 
     [Fact]
@@ -66,7 +69,7 @@ public sealed partial class LocalizationTests
     }
 
     // Literal keys such as T["nav.history"] or Text.Get(language, "email.footer").
-    [GeneratedRegex("""(?:T\[|T\(|Text\.(?:Get|Format)\([a-zA-Z.]+, )"((?:app|nav|error|handover|handovers|history|followup|followups|followup_status|status|priority|template|team|report|email|account|admin|login|setup|password|user|language|sso|suite|audit|integration|inbox|section|activity|amendment|ack)\.[a-zA-Z_.]+)"[,\]\)]""")]
+    [GeneratedRegex("""(?:T\[|T\(|Text\.(?:Get|Format)\([a-zA-Z.]+, )"((?:app|nav|error|handover|handovers|history|followup|followups|followup_status|status|priority|template|team|report|email|account|admin|login|setup|password|user|language|sso|suite|audit|integration|inbox|section|activity|amendment|ack|equipment)\.[a-zA-Z_.]+)"[,\]\)]""")]
     private static partial Regex KeyPattern();
 
     // Refusals: new HandoverException("key") and the keys given to the validation helpers.
