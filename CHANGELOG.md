@@ -6,6 +6,31 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Equipment problems of a handover go to Equipment Checkout, an app of JSP-IT Business Suite.
+
+### Added
+
+- An *Equipment problems* card on a handover's page: find an item in Equipment Checkout, mark it broken or missing,
+  write a note, optionally take it out of use there, and report it. The problem is stored with the handover first
+  and then reported as the signed-in person, with an `Idempotency-Key` per problem; the handover links to the item
+  and to the report. When Equipment Checkout cannot be reached, refuses the report or asks the person to sign in
+  again, the problem stays with the reason and a *Try again* button that sends the same report. Anyone who can open
+  a submitted handover may report, also after it has been acknowledged. Each report is in the audit trail.
+- `SUITE_EQUIPMENT_URL`, the internal address of Equipment Checkout (0.3.0 or later). The card is there only with it
+  and single sign-on; without them the app works as before, and problems stored earlier stay visible, read only.
+- The access and refresh tokens of a single sign-on session are kept in the server's memory for these calls, only
+  with `SUITE_EQUIPMENT_URL`: the session cookie holds a random id, the tokens are refreshed shortly before they
+  expire (one refresh per session at a time) and discarded at sign-out.
+- The suite export and import keep the equipment problems (`equipmentProblems` of each handover, with the item and
+  report addresses, which `urlRewrites` move), and a person's data export lists the problems they reported.
+
+### Changed
+
+- Changing the language keeps the session's single sign-on details, so signing out still ends the session at the
+  provider too.
+
 ## [0.1.2] - 2026-12-11
 
 Conformance with version 1.0.0 of the JSP-IT application interoperability standard.

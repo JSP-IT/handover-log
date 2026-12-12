@@ -52,6 +52,13 @@ builder.Services.AddHttpClient(WebhookDispatcher.ClientName, client => client.Ti
 builder.Services.AddSingleton<WebhookDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
 
+// Calls to other apps of JSP-IT Business Suite as the signed-in person (only with SUITE_EQUIPMENT_URL and single
+// sign-on): the person's tokens stay on the server.
+builder.Services.AddSingleton<SuiteTokenStore>();
+builder.Services.AddHttpClient(EquipmentCheckout.HttpClientName, client => client.Timeout = SuiteTokenStore.CallTimeout);
+builder.Services.AddSingleton<EquipmentCheckout>();
+builder.Services.AddSingleton<EquipmentProblemService>();
+
 builder.Services.Configure<EmailOptions>(config.GetSection("Email"));
 if (EmailOptions.PasswordFromFile(config) is { } smtpPassword)
 {
@@ -87,6 +94,7 @@ var authentication = builder.Services.AddAuthentication(CookieAuthenticationDefa
             var accounts = context.HttpContext.RequestServices.GetRequiredService<AccountService>();
             if (context.Principal is null || await accounts.ValidateAsync(context.Principal, context.HttpContext.RequestAborted) is null)
             {
+                context.HttpContext.RequestServices.GetRequiredService<SuiteTokenStore>().Remove(context.Principal);
                 context.RejectPrincipal();
                 await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             }

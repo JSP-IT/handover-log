@@ -476,6 +476,93 @@ public sealed class SuiteExportDataTests : IAsyncLifetime
         Assert.Equal("https://elsewhere.example/x", SuiteExport.Rewrite("https://elsewhere.example/x", rewrites));
         Assert.Null(SuiteExport.Rewrite(null, rewrites));
     }
+
+    [Fact]
+    public async Task Equipment_problems_keep_their_links_through_export_and_import_and_url_rewrites_move_them()
+    {
+        const string Old = "https://equipment.old.example";
+        const string New = "https://equipment.new.example";
+        await FillAsync(source);
+        await using (var db = await source.Db.CreateDbContextAsync())
+        {
+            var admin = await db.Users.SingleAsync(u => u.Email == "admin@example.com");
+            var acknowledged = await db.Handovers.Where(h => !h.IsDemo && h.Status == HandoverStatus.Acknowledged).OrderBy(h => h.Id).FirstAsync();
+            var submitted = await db.Handovers.Where(h => !h.IsDemo && h.Status == HandoverStatus.Submitted).OrderBy(h => h.Id).FirstAsync();
+            var demo = await db.Handovers.Where(h => h.IsDemo).OrderBy(h => h.Id).FirstAsync();
+            // Problems are not part of the handover's locked content: they are added to an acknowledged handover too.
+            db.EquipmentProblems.AddRange(Problem(acknowledged.Id, admin.Id, linked: true), Problem(submitted.Id, admin.Id, linked: false),
+                Problem(demo.Id, admin.Id, linked: true, demo: true));
+            await db.SaveChangesAsync();
+        }
+
+        var document = await ExportAsync(source);
+        var problems = document["data"]!["handovers"]!.AsArray().SelectMany(h => h!["equipmentProblems"]!.AsArray()).ToList();
+        Assert.Equal(2, problems.Count);
+        Assert.Equal(2, (int)document["counts"]!["equipmentProblems"]!);
+        Assert.DoesNotContain("sendError", document.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+        var linked = problems.Single(p => p!["linkedAt"] is not null)!;
+        Assert.Equal(("broken", "u1", $"{Old}/equipment/item-1#problem-report-1", "maintenance"),
+            ((string)linked["kind"]!, (string)linked["reportedBy"]!, (string)linked["problemUrl"]!, (string)linked["itemStatus"]!));
+        Assert.Null(problems.Single(p => p!["linkedAt"] is null)!["problemUrl"]);
+
+        // The import of the endpoint, with the address of Equipment Checkout moved.
+        var body = new JsonObject
+        {
+            ["contract"] = 1,
+            ["exportId"] = "f1e2d3c4-0000-4000-8000-000000000002",
+            ["document"] = document.DeepClone(),
+            ["urlRewrites"] = new JsonArray(new JsonObject { ["from"] = Old, ["to"] = New }),
+        };
+        var (request, _) = SuiteExport.Read(JsonSerializer.SerializeToElement(body), "en");
+        Assert.NotNull(request);
+        var outcome = await SuiteExportData.ImportAsync(target.Db, request.Value.Plan, request.Value.ExportId, target.Time.Now.UtcDateTime);
+        Assert.True(outcome.Succeeded);
+        Assert.Equal(2, outcome.Imported["equipmentProblems"]);
+        target.Settings.Reload();
+
+        var again = await ExportAsync(target);
+        Assert.Equal(WithoutExportedAt(document).Replace(Old, New, StringComparison.Ordinal), WithoutExportedAt(again));
+        await using (var db = await target.Db.CreateDbContextAsync())
+        {
+            var imported = await db.EquipmentProblems.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
+            Assert.Equal([true, false], imported.Select(p => p.IsLinked));
+            Assert.All(imported, p => Assert.Null(p.SendError));
+            Assert.All(imported, p => Assert.StartsWith(New + "/equipment/item-1", p.ItemUrl, StringComparison.Ordinal));
+
+            // New problems continue after the imported ids.
+            var next = Problem(imported[0].HandoverId, imported[0].ReportedById!.Value, linked: false);
+            db.EquipmentProblems.Add(next);
+            await db.SaveChangesAsync();
+            Assert.True(next.Id > imported.Max(p => p.Id));
+        }
+
+        // Addresses that are not http or https are refused.
+        var bad = document.DeepClone();
+        bad["data"]!["handovers"]!.AsArray().SelectMany(h => h!["equipmentProblems"]!.AsArray()).First(p => p!["linkedAt"] is not null)!["problemUrl"] = "javascript:alert(1)";
+        var refusal = Assert.Throws<InvalidDocumentException>(() => Plan(bad));
+        Assert.Contains("problemUrl must be an http or https address", refusal.Message, StringComparison.Ordinal);
+
+        static EquipmentProblem Problem(int handoverId, int reportedBy, bool linked, bool demo = false) => new()
+        {
+            HandoverId = handoverId,
+            Kind = linked ? EquipmentProblemKind.Broken : EquipmentProblemKind.Missing,
+            Note = linked ? "The lifting handle is loose." : null,
+            TakeOutOfUse = linked,
+            ItemId = "item-1",
+            ItemTag = "TL-012",
+            ItemName = "Pallet jack",
+            ItemUrl = $"{Old}/equipment/item-1",
+            SourceTitle = "Night shift 22.3.2027",
+            ProblemRef = linked ? "report-1" : null,
+            ProblemUrl = linked ? $"{Old}/equipment/item-1#problem-report-1" : null,
+            ItemStatus = linked ? "maintenance" : null,
+            ReportedById = reportedBy,
+            CreatedUtc = StartTime.UtcDateTime,
+            LinkedUtc = linked ? StartTime.UtcDateTime.AddSeconds(2) : null,
+            SendError = linked ? null : "unavailable",
+            IsDemo = demo,
+        };
+    }
 }
 
 /// <summary>The suite endpoints for the demo data, the feed, the agenda, export and import, on the running application with single sign-on.</summary>

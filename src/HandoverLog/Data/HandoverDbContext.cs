@@ -39,6 +39,8 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
 
     public DbSet<Amendment> Amendments => Set<Amendment>();
 
+    public DbSet<EquipmentProblem> EquipmentProblems => Set<EquipmentProblem>();
+
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     public DbSet<Settings> Settings => Set<Settings>();
@@ -179,6 +181,27 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
             amendment.HasOne(a => a.Handover).WithMany(h => h.Amendments).OnDelete(DeleteBehavior.Cascade);
             amendment.HasOne(a => a.Author).WithMany().HasForeignKey(a => a.AuthorId).OnDelete(DeleteBehavior.Restrict);
             amendment.HasOne(a => a.AcknowledgedBy).WithMany().HasForeignKey(a => a.AcknowledgedById).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<EquipmentProblem>(problem =>
+        {
+            problem.Property(p => p.Note).HasMaxLength(EquipmentProblem.NoteMaxLength);
+            problem.Property(p => p.ItemId).HasMaxLength(EquipmentProblem.RefMaxLength);
+            problem.Property(p => p.ItemTag).HasMaxLength(EquipmentProblem.TagMaxLength);
+            problem.Property(p => p.ItemName).HasMaxLength(EquipmentProblem.NameMaxLength);
+            problem.Property(p => p.ItemUrl).HasMaxLength(EquipmentProblem.UrlMaxLength);
+            problem.Property(p => p.SourceTitle).HasMaxLength(EquipmentProblem.SourceTitleMaxLength);
+            problem.Property(p => p.ProblemRef).HasMaxLength(EquipmentProblem.RefMaxLength);
+            problem.Property(p => p.ProblemUrl).HasMaxLength(EquipmentProblem.UrlMaxLength);
+            problem.Property(p => p.ItemStatus).HasMaxLength(20);
+            problem.Property(p => p.SendError).HasMaxLength(40);
+            problem.Property(p => p.SendErrorDetail).HasMaxLength(EquipmentProblem.ErrorDetailMaxLength);
+            problem.HasIndex(p => p.Uid).IsUnique();
+            problem.HasIndex(p => new { p.HandoverId, p.CreatedUtc });
+            problem.HasOne(p => p.Handover).WithMany().HasForeignKey(p => p.HandoverId).OnDelete(DeleteBehavior.Cascade);
+            // The person who reported it may be deleted later; the problem stays with the handover.
+            problem.HasOne(p => p.ReportedBy).WithMany().HasForeignKey(p => p.ReportedById).OnDelete(DeleteBehavior.SetNull);
+            problem.Ignore(p => p.IsLinked);
         });
 
         modelBuilder.Entity<AuditEntry>(entry =>

@@ -1,0 +1,296 @@
+@* Broken and missing equipment noted in a handover and reported to Equipment Checkout (JSP-IT Business Suite).
+   Shown when the integration is on (SUITE_EQUIPMENT_URL and single sign-on), and always when the handover has problems. *@
+@implements IDisposable
+@inject EquipmentProblemService Problems
+@inject HandoverChanges Changes
+
+@if (problems is not null && (Problems.Enabled || problems.Count > 0))
+{
+    <section class="card" id="equipment" aria-labelledby="equipment-title">
+        <div class="card-head">
+            <h2 id="equipment-title">@T["equipment.title"]</h2>
+        </div>
+        @if (message is not null)
+        {
+            <div class="card-body">
+                <div class="alert @(ok ? "alert-ok" : "alert-warn")" role="@(ok ? "status" : "alert")">
+                    <span>@message</span>
+                    @if (signIn)
+                    {
+                        <a href="@SignInUrl" data-enhance-nav="false">@T["equipment.sign_in"]</a>
+                    }
+                </div>
+            </div>
+        }
+        @if (problems.Count == 0)
+        {
+            <p class="card-body muted small">@T["equipment.none"]</p>
+        }
+        else
+        {
+            <ul class="card-list">
+                @foreach (var p in problems)
+                {
+                    <li class="stack-sm">
+                        <div class="row-between">
+                            <strong>
+                                @if (p.ItemUrl is { } itemUrl)
+                                {
+                                    <a href="@itemUrl">@p.ItemTag @p.ItemName</a>
+                                }
+                                else
+                                {
+                                    @($"{p.ItemTag} {p.ItemName}")
+                                }
+                            </strong>
+                            <span class="badge @(p.Kind == EquipmentProblemKind.Broken ? "badge-warn" : "badge-busy")">@T["equipment.kind." + KindKey(p.Kind)]</span>
+                        </div>
+                        @if (p.Note is { } note)
+                        {
+                            <p class="pre">@note</p>
+                        }
+                        <p class="small muted">
+                            @(p.ReportedBy?.Name ?? "–") · @Display.When(Clock, p.CreatedUtc)@(p.TakeOutOfUse ? " · " + T["equipment.take_out_asked"] : "")
+                        </p>
+                        @if (p.IsLinked)
+                        {
+                            <p class="small row">
+                                <span class="badge badge-ok">✓ @T["equipment.linked"]</span>
+                                @if (p.ProblemUrl is { } reportUrl)
+                                {
+                                    <a href="@reportUrl">@T["equipment.open_report"]</a>
+                                }
+                                @if (p.ItemStatus == "maintenance")
+                                {
+                                    <span>@T["equipment.out_of_use"]</span>
+                                }
+                            </p>
+                        }
+                        else
+                        {
+                            <div class="row-edit">
+                                <span class="badge badge-warn">@T["equipment.not_sent"]</span>
+                                <span class="small">@Reason(p)</span>
+                                @if (Problems.Enabled && Status != HandoverStatus.Draft)
+                                {
+                                    <button type="button" class="btn btn-secondary btn-sm no-print" disabled="@busy" @onclick="() => RetryAsync(p.Id)">@T["equipment.retry"]</button>
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (Problems.Enabled && Status != HandoverStatus.Draft)
+        {
+            <div class="card-body stack-sm border-top no-print">
+                <h3>@T["equipment.add"]</h3>
+                <p class="hint">@T["equipment.hint"]</p>
+                <form class="stack-sm" @onsubmit="SearchAsync">
+                    <div class="field">
+                        <label for="equipment-query">@T["equipment.search"]</label>
+                        <div class="row-edit">
+                            <input id="equipment-query" class="input grow" type="search" @bind="query" maxlength="@EquipmentCheckout.MaxQueryLength"
+                                   aria-describedby="equipment-query-hint" />
+                            <button type="submit" class="btn btn-secondary" disabled="@busy">@T["equipment.search_button"]</button>
+                        </div>
+                        <span id="equipment-query-hint" class="hint">@T["equipment.search_hint"]</span>
+                    </div>
+                </form>
+                <div role="status" class="small">@searchStatus</div>
+                @if (items.Count > 0)
+                {
+                    <fieldset class="stack-sm">
+                        <legend>@T["equipment.item"]</legend>
+                        @for (var i = 0; i < items.Count; i++)
+                        {
+                            var item = items[i];
+                            var inputId = $"equipment-item-{i}";
+                            <div class="check">
+                                <input type="radio" id="@inputId" name="equipment-item" value="@item.Id" checked="@(selected?.Id == item.Id)"
+                                       @onchange="() => selected = item" />
+                                <label for="@inputId">
+                                    <strong>@item.AssetTag</strong> @item.Name
+                                    <span class="muted">@Describe(item)</span>
+                                </label>
+                            </div>
+                        }
+                    </fieldset>
+                }
+                <fieldset class="stack-sm">
+                    <legend>@T["equipment.kind"]</legend>
+                    <div class="row">
+                        <div class="check">
+                            <input type="radio" id="equipment-kind-broken" name="equipment-kind" checked="@(kind == EquipmentProblemKind.Broken)"
+                                   @onchange="() => kind = EquipmentProblemKind.Broken" />
+                            <label for="equipment-kind-broken">@T["equipment.kind.broken"]</label>
+                        </div>
+                        <div class="check">
+                            <input type="radio" id="equipment-kind-missing" name="equipment-kind" checked="@(kind == EquipmentProblemKind.Missing)"
+                                   @onchange="() => kind = EquipmentProblemKind.Missing" />
+                            <label for="equipment-kind-missing">@T["equipment.kind.missing"]</label>
+                        </div>
+                    </div>
+                </fieldset>
+                <div class="field">
+                    <label for="equipment-note">@T["equipment.note"]</label>
+                    <textarea id="equipment-note" class="input" rows="2" @bind="note" maxlength="@EquipmentProblem.NoteMaxLength"></textarea>
+                </div>
+                <div class="check">
+                    <input type="checkbox" id="equipment-take-out" @bind="takeOutOfUse" aria-describedby="equipment-take-out-hint" />
+                    <label for="equipment-take-out">@T["equipment.take_out"]</label>
+                </div>
+                <span id="equipment-take-out-hint" class="hint">@T["equipment.take_out_hint"]</span>
+                <div><button type="button" class="btn btn-primary" disabled="@(busy || selected is null)" @onclick="ReportAsync">@T["equipment.report"]</button></div>
+            </div>
+        }
+        else if (Problems.Enabled)
+        {
+            <p class="card-body hint border-top">@T["equipment.draft"]</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public int HandoverId { get; set; }
+
+    [Parameter, EditorRequired]
+    public HandoverStatus Status { get; set; }
+
+    [Parameter, EditorRequired]
+    public ZoneClock Clock { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private IReadOnlyList<EquipmentProblem>? problems;
+    private List<EquipmentItem> items = [];
+    private EquipmentItem? selected;
+    private EquipmentProblemKind kind;
+    private string? query;
+    private string? note;
+    private bool takeOutOfUse;
+    private string? searchStatus;
+    private string? message;
+    private bool ok;
+    private bool signIn;
+    private bool busy;
+
+    private string SignInUrl => SingleSignOn.LoginPath + "?next=" + Uri.EscapeDataString($"/handovers/{HandoverId}");
+
+    protected override void OnInitialized() => Changes.Changed += OnChanged;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => problems = await Problems.ListAsync((await AuthState).User.Actor(), HandoverId) ?? [];
+
+    private void OnChanged(int handoverId)
+    {
+        if (handoverId == HandoverId || handoverId == 0)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        busy = true;
+        searchStatus = T["equipment.searching"];
+        try
+        {
+            var result = await Problems.SearchAsync((await AuthState).User, query);
+            items = [.. result.Items];
+            if (selected is not null && !items.Any(i => i.Id == selected.Id))
+            {
+                selected = null;
+            }
+            signIn = result.State == EquipmentState.SignIn;
+            searchStatus = result.State switch
+            {
+                EquipmentState.Ok => items.Count == 0 ? T["equipment.no_results"] : T["equipment.results", items.Count],
+                EquipmentState.Unsupported => T["equipment.error.search_unsupported"],
+                EquipmentState.Unavailable => T["equipment.error.search_unavailable"],
+                _ => T["equipment.error." + EquipmentProblemService.ErrorKey(result.State)],
+            };
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ReportAsync()
+    {
+        var state = await AuthState;
+        await RunAsync(() => Problems.ReportAsync(state.User, state.User.Actor(), HandoverId,
+            new EquipmentProblemForm(selected, kind, note, takeOutOfUse)));
+    }
+
+    private async Task RetryAsync(int problemId)
+    {
+        var state = await AuthState;
+        await RunAsync(() => Problems.RetryAsync(state.User, state.User.Actor(), problemId));
+    }
+
+    private async Task RunAsync(Func<Task<EquipmentProblemOutcome>> action)
+    {
+        busy = true;
+        try
+        {
+            var outcome = await action();
+            ok = outcome.Result.State == EquipmentState.Linked;
+            signIn = outcome.Result.State == EquipmentState.SignIn;
+            message = ok ? T["equipment.reported"] : T["equipment.saved_not_sent", Reason(outcome.Problem)];
+            // The form is cleared once the problem is stored, also when it could not be sent yet.
+            selected = null;
+            items = [];
+            query = null;
+            note = null;
+            takeOutOfUse = false;
+            kind = EquipmentProblemKind.Broken;
+            searchStatus = null;
+        }
+        catch (HandoverException e)
+        {
+            ok = false;
+            signIn = false;
+            message = Display.Error(T, e);
+        }
+        finally
+        {
+            busy = false;
+        }
+        await LoadAsync();
+    }
+
+    /// <summary>Why a problem is not in Equipment Checkout yet.</summary>
+    private string Reason(EquipmentProblem p) => p.SendError switch
+    {
+        null => T["equipment.error.unavailable"],
+        "refused" when p.SendErrorDetail is { } detail => T["equipment.error.refused", detail],
+        "refused" => T["equipment.error.refused_plain"],
+        "sign_in" or "no_access" or "unsupported" => T["equipment.error." + p.SendError],
+        _ => T["equipment.error.unavailable"],
+    };
+
+    private string Describe(EquipmentItem item)
+    {
+        var parts = new List<string>();
+        if (item.Location.Length > 0)
+        {
+            parts.Add(item.Location);
+        }
+        parts.Add(item.Availability is "available" or "on_loan" or "maintenance" ? T["equipment.availability." + item.Availability] : item.Availability);
+        return " · " + string.Join(" · ", parts);
+    }
+
+    private static string KindKey(EquipmentProblemKind kind) => kind == EquipmentProblemKind.Missing ? "missing" : "broken";
+
+    public void Dispose() => Changes.Changed -= OnChanged;
+}

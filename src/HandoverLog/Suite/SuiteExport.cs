@@ -141,7 +141,8 @@ public static class SuiteExport
     /// <summary>
     /// Reads and checks an import request: <c>contract</c>, <c>exportId</c>, the document's format and version, the
     /// URL rewrites and the document itself. Returns the validated plan, with the rewrites applied to the stored
-    /// addresses of other apps (the <c>sourceUrl</c> of handovers from other apps), or the error answer, whose
+    /// addresses of other apps (the <c>sourceUrl</c> of handovers from other apps, and the item and report addresses of
+    /// equipment problems in Equipment Checkout), or the error answer, whose
     /// <c>message</c> is in <paramref name="language"/>.
     /// </summary>
     internal static ((ImportPlan Plan, string ExportId)? Request, IResult Error) Read(JsonElement root, string language)
@@ -191,7 +192,18 @@ public static class SuiteExport
             var data = dataElement.Deserialize<ExportData>(SuiteExportData.Json) ?? throw new InvalidDocumentException("data must be an object.");
             if (rewrites.Count > 0)
             {
-                data = data with { Handovers = [.. data.Handovers.Select(h => h with { SourceUrl = Rewrite(h.SourceUrl, rewrites) })] };
+                data = data with
+                {
+                    Handovers = [.. data.Handovers.Select(h => h with
+                    {
+                        SourceUrl = Rewrite(h.SourceUrl, rewrites),
+                        EquipmentProblems = h.EquipmentProblems?.Select(p => p with
+                        {
+                            ItemUrl = Rewrite(p.ItemUrl, rewrites),
+                            ProblemUrl = Rewrite(p.ProblemUrl, rewrites),
+                        }).ToList(),
+                    })],
+                };
             }
             return ((SuiteExportData.Validate(users, data), exportId), Results.Empty);
         }

@@ -246,6 +246,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `OIDC_PROVIDER_NAME` | | Name on the sign-in button. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in, the setup page and password changes when single sign-on is on. |
 | `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked from the header. |
+| `SUITE_EQUIPMENT_URL` | | Internal address of Equipment Checkout (0.3.0 or later), for example `http://equipment:8080`. With single sign-on, a handover's page then reports broken and missing equipment there; see [below](#equipment-problems-to-equipment-checkout). |
 
 In the application, *Administration → Settings* holds the organisation name, its time zone and the retention
 periods.
@@ -289,6 +290,28 @@ sign-on button.
   covered by automated tests against the contract with a simulated provider; this release has not yet been run
   inside a suite installation.
 
+### Equipment problems to Equipment Checkout
+
+In a suite installation, Handover Log can report a broken or missing item noted in a handover to
+[Equipment Checkout](https://github.com/JSP-IT/equipment-checkout). It needs single sign-on, Equipment Checkout
+**0.3.0 or later**, and `SUITE_EQUIPMENT_URL` set to Equipment Checkout's internal address (for example
+`http://equipment:8080` in the suite's Compose file). Without the setting the feature is hidden and Handover Log
+works fully on its own.
+
+- A handover's page gets an *Equipment problems* card: find the item, choose *broken* or *missing*, write a note,
+  tick *Take out of use in Equipment Checkout* if it must not be lent, and report. Anyone who can open a submitted
+  handover may report, also after it has been acknowledged; the report is in the handover's audit trail.
+- The call is made from the server as the signed-in person, with their own access token, so Equipment Checkout
+  applies their own role there (`user` or `admin` may report). The tokens stay in the server's memory, refreshed
+  shortly before they expire and discarded at sign-out; after a restart the person signs in again before reporting.
+- The problem is stored first and then reported with `Idempotency-Key: handover-log:equipment-problem:<uid>`. The
+  handover links to the item and to the report there, and the report links back to the handover. When Equipment
+  Checkout cannot be reached (5-second limit), refuses the report (its own message is shown) or needs a new sign-in,
+  the problem stays with the reason and a *Try again* button that sends the same report. An older Equipment
+  Checkout answers that it does not offer the report.
+- The suite export and import keep the problems (`equipmentProblems`), and `urlRewrites` move their addresses. The
+  demo data has no equipment problems: a linked problem needs a report that exists in Equipment Checkout.
+
 ## Integration API and webhooks
 
 Other systems can work with handovers through a versioned API under `/api/v1`, described in OpenAPI 3.1 at
@@ -328,12 +351,12 @@ version **1.0.0**:
 
 | Area | In Handover Log | Tests |
 | --- | --- | --- |
-| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls no other app; webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
+| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls another app only with `SUITE_EQUIPMENT_URL` (Equipment Checkout, with a time limit and nothing lost when it is down); webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
 | 2. Versioned REST APIs and OpenAPI | `/api/v1` described in OpenAPI 3.1; errors with `error` and `message` (on `/api/suite` too); `{"items", "nextCursor"}` lists; `ETag`, and `If-Match` with `412 version_mismatch`; `Cache-Control: no-store`; unknown request fields ignored. | `ApiTests`, `OpenApiExampleTests` (every example of the document against its schema), `SuiteEndpointTests`, and the CI step that lints the document with vacuum and the standard's ruleset |
 | 3. Identifiers | App id `handover-log`; a random installation id created at the first start; UUIDs for resources and events; people matched by email in an import. | `InteroperabilityTests` (`id`, `source`, `type` and `subject` against `common.schema.json`), `SuiteExportDataTests` (ids kept in a round trip) |
 | 4. Optional OpenID Connect | Authorization code flow with PKCE, `state` and `nonce`; linking by `sub`, then by verified email; bearer tokens for the API with the person's own permissions; `AUTH_LOCAL_LOGIN`. | `SingleSignOnTests`, `SsoLinkingTests`, `SsoIdentityTests`, `SuiteSettingsTests` |
 | 5. Events and webhooks | CloudEvents 1.0 (`fi.jsp-it.handover-log.<entity>.<action>.v1`) with Standard Webhooks signatures; off by default; retries for about a day; a delivery log. | `InteroperabilityTests` (every emitted event against the standard's `event.schema.json` and its type's schema), `WebhookSignatureTests` (the standard's test vectors), `WebhookDeliveryTests`, `EventSchemaTests` |
-| 6. Idempotency and retries | `Idempotency-Key` on both `POST` endpoints, per caller, with a fingerprint of the method, path and body; `Idempotent-Replayed: true` on a repeat. | `ApiTests.A_checklist_app_creates_a_handover_once_per_idempotency_key`, `ApiTests.Requests_at_the_same_moment_with_one_key_create_one_handover`, `IdempotencyStoreTests` |
+| 6. Idempotency and retries | `Idempotency-Key` on both `POST` endpoints, per caller, with a fingerprint of the method, path and body; `Idempotent-Replayed: true` on a repeat. An equipment problem is reported to Equipment Checkout with a key of its own, and *Try again* sends the same key and body. | `ApiTests.A_checklist_app_creates_a_handover_once_per_idempotency_key`, `ApiTests.Requests_at_the_same_moment_with_one_key_create_one_handover`, `IdempotencyStoreTests` |
 | 7. Data import and export | The whole installation as `handover-log-suite-export` (`formatVersion` 1) through the suite endpoints; each person's data as JSON; CSV files in each language's convention; PDF only for reading. | `SuiteExportDataTests`, `SuiteEndpointTests.The_suite_moves_the_data_to_an_empty_app`, `HttpTests.Personal_data_export_contains_only_the_signed_in_user`, `ReportTests` |
 | 8. Finnish and English | Every page, email, PDF, CSV heading and API message in both; the page's `lang` follows its language; dates and numbers with the platform's locale data. | `LocalizationTests` (the keys of both languages), `HttpTests.The_signed_in_users_language_wins_over_the_browsers`, `ReportTests`, and the Finnish messages checked in `ApiTests` and `SuiteEndpointTests` |
 | 9. Accessibility and user interface | The standard's target WCAG 2.2 AA, in the light and dark themes; the link to the suite with `SUITE_URL`; a translated explanation for a person without access. | `SingleSignOnTests.People_without_access_are_refused_with_a_translated_page_and_no_session`; `scripts/screenshots.mjs` checks the main pages with axe-core (WCAG 2.1 A and AA rules, both themes), run before a release, not in CI |
@@ -346,14 +369,16 @@ the API or the webhooks yet. The accessibility check is automated, not an audit.
 ## Privacy and retention
 
 Handover Log stores what handovers need: users' names, email addresses, roles, language and password hashes; the
-handovers, their follow-ups and amendments, and who wrote, acknowledged and completed them.
+handovers, their follow-ups, amendments and equipment problems, and who wrote, acknowledged, completed and reported
+them. With `SUITE_EQUIPMENT_URL`, the single sign-on tokens of a session are held in the server's memory only, for
+as long as the session lasts.
 
 - **Minimal data:** there are no fields for phone numbers, addresses or other personal details, and the forms ask
   writers not to record sensitive personal data. Logs contain ids and counts, never handover text, names or email
   addresses. The API, webhooks and emails carry no handover notes.
 - **Retention:** once a day, handovers whose shift ended longer ago than the retention period (default 730 days,
-  30–3650) are deleted with their sections, activities, follow-ups and amendments, unless they still have open
-  follow-ups; audit entries are deleted after their own period (default 1095 days). Webhook deliveries are kept for
+  30–3650) are deleted with their sections, activities, follow-ups, amendments and equipment problems, unless they
+  still have open follow-ups; audit entries are deleted after their own period (default 1095 days). Webhook deliveries are kept for
   30 days and idempotency keys for a day. Set the periods under *Administration → Settings*.
 - **Access and portability:** each user can download their data as JSON in *My account*; administrators can do
   the same for any user. With single sign-on, the suite export moves all the data to another installation.

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using HandoverLog.Auth;
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
+using HandoverLog.Suite;
 using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Data;
@@ -73,6 +74,57 @@ public sealed record ExportAmendment(
     DateTime? AcknowledgedAt,
     string? AcknowledgedBy);
 
+/// <summary>
+/// A broken or missing item noted in a handover and reported to Equipment Checkout, with the links to the item and to
+/// the report there. The reason of a failed report is not exported: the importing app tries again when asked.
+/// </summary>
+public sealed record ExportEquipmentProblem(
+    int Id,
+    Guid Uid,
+    EquipmentProblemKind Kind,
+    string? Note,
+    bool TakeOutOfUse,
+    string ItemId,
+    string ItemTag,
+    string ItemName,
+    string? ItemUrl,
+    string SourceTitle,
+    string? ProblemRef,
+    string? ProblemUrl,
+    string? ItemStatus,
+    string? ReportedBy,
+    DateTime CreatedAt,
+    DateTime? LinkedAt);
+
+/// <param name="Id"></param>
+
+/// <param name="Uid"></param>
+/// <param name="TeamId"></param>
+/// <param name="WorkAreaId"></param>
+/// <param name="TemplateId"></param>
+/// <param name="Title"></param>
+/// <param name="ShiftLabel"></param>
+/// <param name="ShiftStart"></param>
+/// <param name="ShiftEnd"></param>
+/// <param name="Priority"></param>
+/// <param name="Status"></param>
+/// <param name="Summary"></param>
+/// <param name="Author"></param>
+/// <param name="SourceName"></param>
+/// <param name="SourceApp"></param>
+/// <param name="SourceUrl"></param>
+/// <param name="Recipient"></param>
+/// <param name="CreatedAt"></param>
+/// <param name="UpdatedAt"></param>
+/// <param name="SubmittedAt"></param>
+/// <param name="AcknowledgedAt"></param>
+/// <param name="AcknowledgedBy"></param>
+/// <param name="AcknowledgementNote"></param>
+/// <param name="Version"></param>
+/// <param name="Sections"></param>
+/// <param name="Activities"></param>
+/// <param name="FollowUps"></param>
+/// <param name="Amendments"></param>/// <param name="EquipmentProblems">Missing (null) in documents of version 0.1.</param>
 public sealed record ExportHandover(
     int Id,
     Guid Uid,
@@ -101,7 +153,8 @@ public sealed record ExportHandover(
     List<ExportSection> Sections,
     List<ExportActivity> Activities,
     List<ExportFollowUp> FollowUps,
-    List<ExportAmendment> Amendments);
+    List<ExportAmendment> Amendments,
+    List<ExportEquipmentProblem>? EquipmentProblems = null);
 
 /// <summary>An entry of the audit trail. Entries get new ids on import, in the order of the document.</summary>
 public sealed record ExportAuditEntry(DateTime At, string? Actor, string ActorName, string Action, int? HandoverId, string? Target, string? Detail);
@@ -143,8 +196,8 @@ public sealed class InvalidDocumentException(string detail) : Exception(detail);
 
 /// <summary>
 /// Moving the organisation's data from one JSP-IT Business Suite installation to another: the export document of the
-/// app's own content (teams and work areas, templates, handovers with their sections, activities, follow-ups and
-/// amendments, and the audit trail; no demo rows, passwords, security stamps, single sign-on subjects, API keys,
+/// app's own content (teams and work areas, templates, handovers with their sections, activities, follow-ups,
+/// amendments and equipment problems, and the audit trail; no demo rows, passwords, security stamps, single sign-on subjects, API keys,
 /// webhook endpoints or their secrets), and its import into an empty app in one transaction. Records keep their ids;
 /// people are referred to by a reference in the document and matched by email address on import.
 /// </summary>
@@ -175,7 +228,8 @@ public static class SuiteExportData
             .Where(u => !u.IsDemo
                 || db.Handovers.Any(h => !h.IsDemo && (h.AuthorId == u.Id || h.RecipientId == u.Id || h.AcknowledgedById == u.Id))
                 || db.Amendments.Any(a => !a.Handover.IsDemo && (a.AuthorId == u.Id || a.AcknowledgedById == u.Id))
-                || db.FollowUps.Any(f => !f.Handover.IsDemo && (f.AssigneeId == u.Id || f.CompletedById == u.Id)))
+                || db.FollowUps.Any(f => !f.Handover.IsDemo && (f.AssigneeId == u.Id || f.CompletedById == u.Id))
+                || db.EquipmentProblems.Any(p => !p.IsDemo && !p.Handover.IsDemo && p.ReportedById == u.Id))
             .ToListAsync(ct);
         users = [.. users.OrderBy(u => u.Email, StringComparer.Ordinal).ThenBy(u => u.Id)];
         var refs = users.Select((u, i) => (u.Id, Ref: "u" + (i + 1).ToString(CultureInfo.InvariantCulture))).ToDictionary(p => p.Id, p => p.Ref);
@@ -205,6 +259,11 @@ public static class SuiteExportData
             .ToList();
         var templateIds = templates.Select(t => t.Id).ToHashSet();
 
+        var problems = (await db.EquipmentProblems.AsNoTracking().Where(p => !p.IsDemo && !p.Handover.IsDemo).ToListAsync(ct))
+            .OrderBy(p => p.Id)
+            .ToLookup(p => p.HandoverId, p => new ExportEquipmentProblem(p.Id, p.Uid, p.Kind, p.Note, p.TakeOutOfUse, p.ItemId, p.ItemTag, p.ItemName,
+                p.ItemUrl, p.SourceTitle, p.ProblemRef, p.ProblemUrl, p.ItemStatus, Ref(p.ReportedById), p.CreatedUtc, p.LinkedUtc));
+
         var handovers = (await db.Handovers.AsNoTracking().Include(h => h.Sections).Include(h => h.Activities).Include(h => h.FollowUps)
                 .Include(h => h.Amendments).Where(h => !h.IsDemo).AsSplitQuery().ToListAsync(ct))
             .OrderBy(h => h.Id)
@@ -217,7 +276,8 @@ public static class SuiteExportData
                 [.. h.FollowUps.OrderBy(f => f.SortOrder).ThenBy(f => f.Id).Select(f => new ExportFollowUp(f.Id, f.Uid, f.Title, f.Detail, Ref(f.AssigneeId),
                     f.DueDate, f.Priority, f.Status, f.CreatedUtc, f.UpdatedUtc, f.CompletedUtc, Ref(f.CompletedById), f.CompletionNote, f.Version))],
                 [.. h.Amendments.OrderBy(a => a.Id).Select(a => new ExportAmendment(a.Id, a.Uid, Ref(a.AuthorId), a.CreatedUtc, a.Reason, a.Text,
-                    a.AcknowledgedUtc, Ref(a.AcknowledgedById)))]))
+                    a.AcknowledgedUtc, Ref(a.AcknowledgedById)))],
+                [.. problems[h.Id]]))
             .ToList();
 
         var audit = (await db.AuditEntries.AsNoTracking().Where(e => !e.IsDemo).ToListAsync(ct))
@@ -242,6 +302,7 @@ public static class SuiteExportData
             ["handovers"] = data.Handovers.Count,
             ["followUps"] = data.Handovers.Sum(h => h.FollowUps.Count),
             ["amendments"] = data.Handovers.Sum(h => h.Amendments.Count),
+            ["equipmentProblems"] = data.Handovers.Sum(h => h.EquipmentProblems?.Count ?? 0),
             ["auditEntries"] = data.AuditTrail.Count,
         };
     }
@@ -352,6 +413,7 @@ public static class SuiteExportData
 
         var followUpIds = new HashSet<int>();
         var amendmentIds = new HashSet<int>();
+        var problemIds = new HashSet<int>();
         foreach (var (h, i) in data.Handovers.Select((h, i) => (h, i)))
         {
             var where = $"handovers[{i}]";
@@ -419,6 +481,26 @@ public static class SuiteExportData
                 Check(a.AcknowledgedBy is null || a.AcknowledgedAt is not null, $"{at}: acknowledgedBy without acknowledgedAt");
                 Person(a.Author, $"{at}: author");
                 Person(a.AcknowledgedBy, $"{at}: acknowledgedBy");
+            }
+            foreach (var (p, j) in (h.EquipmentProblems ?? []).Select((p, j) => (p, j)))
+            {
+                var at = $"{where}.equipmentProblems[{j}]";
+                Uid(p.Uid, at);
+                Check(h.Status != HandoverStatus.Draft, $"{at}: a draft has no equipment problems");
+                Check(p.Id > 0 && problemIds.Add(p.Id), $"{at}: id {p.Id} is not positive or not unique");
+                Check(Enum.IsDefined(p.Kind), $"{at}: unknown kind");
+                Text(p.Note, EquipmentProblem.NoteMaxLength, required: false, $"{at}: note");
+                Check(EquipmentCheckout.ValidRef(p.ItemId), $"{at}: itemId is not a valid id");
+                Text(p.ItemTag, EquipmentProblem.TagMaxLength, required: true, $"{at}: itemTag");
+                Text(p.ItemName, EquipmentProblem.NameMaxLength, required: true, $"{at}: itemName");
+                Text(p.SourceTitle, EquipmentProblem.SourceTitleMaxLength, required: true, $"{at}: sourceTitle");
+                Check(p.ItemUrl is null || EquipmentCheckout.ValidUrl(p.ItemUrl), $"{at}: itemUrl must be an http or https address of at most 500 characters");
+                Check(p.ProblemUrl is null || EquipmentCheckout.ValidUrl(p.ProblemUrl), $"{at}: problemUrl must be an http or https address of at most 500 characters");
+                Check(p.ProblemRef is null || EquipmentCheckout.ValidRef(p.ProblemRef), $"{at}: problemRef is not a valid id");
+                Text(p.ItemStatus, 20, required: false, $"{at}: itemStatus");
+                Check((p.LinkedAt is null) == (p.ProblemRef is null) && (p.LinkedAt is null) == (p.ProblemUrl is null),
+                    $"{at}: linkedAt, problemRef and problemUrl go together");
+                Person(p.ReportedBy, $"{at}: reportedBy");
             }
         }
         UniqueIds("handovers", data.Handovers.Select(h => h.Id));
@@ -607,6 +689,34 @@ public static class SuiteExportData
             handover.AcknowledgementNote = h.AcknowledgementNote;
         }
 
+        // Equipment problems keep their links to Equipment Checkout; one that was not reported yet can be tried again.
+        foreach (var h in data.Handovers)
+        {
+            foreach (var p in h.EquipmentProblems ?? [])
+            {
+                db.EquipmentProblems.Add(new EquipmentProblem
+                {
+                    Id = p.Id,
+                    Uid = p.Uid,
+                    HandoverId = h.Id,
+                    Kind = p.Kind,
+                    Note = p.Note,
+                    TakeOutOfUse = p.TakeOutOfUse,
+                    ItemId = p.ItemId,
+                    ItemTag = p.ItemTag,
+                    ItemName = p.ItemName,
+                    ItemUrl = p.ItemUrl,
+                    SourceTitle = p.SourceTitle,
+                    ProblemRef = p.ProblemRef,
+                    ProblemUrl = p.ProblemUrl,
+                    ItemStatus = p.ItemStatus,
+                    ReportedById = Id(p.ReportedBy),
+                    CreatedUtc = p.CreatedAt,
+                    LinkedUtc = p.LinkedAt,
+                });
+            }
+        }
+
         // The audit trail keeps its order; the entries get new ids after any that are here already.
         foreach (var e in data.AuditTrail)
         {
@@ -627,7 +737,7 @@ public static class SuiteExportData
         // identity sequences are moved past them.
         if (db.Database.IsNpgsql())
         {
-            foreach (var table in new[] { "Teams", "WorkAreas", "Templates", "Handovers", "FollowUps", "Amendments" })
+            foreach (var table in new[] { "Teams", "WorkAreas", "Templates", "Handovers", "FollowUps", "Amendments", "EquipmentProblems" })
             {
                 var sql = "SELECT setval(pg_get_serial_sequence('\"" + table + "\"', 'Id'), COALESCE((SELECT MAX(\"Id\") FROM \"" + table
                     + "\"), 0) + 1, false);";

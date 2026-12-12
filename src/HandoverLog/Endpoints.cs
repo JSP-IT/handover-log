@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using HandoverLog.Auth;
 using HandoverLog.Data;
@@ -18,12 +19,14 @@ public static class Endpoints
 
     public static void Map(WebApplication app)
     {
-        app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery, SuiteSettings suite) =>
+        app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery, SuiteSettings suite, SuiteTokenStore tokens) =>
         {
             if (!await antiforgery.IsRequestValidAsync(context))
             {
                 return Results.BadRequest();
             }
+            // The session's tokens for calls to other apps are discarded with it.
+            tokens.Remove(context.User);
             // A session from single sign-on also ends at the provider, which then sends the browser back here.
             var idToken = await SingleSignOn.SessionIdTokenAsync(context);
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -58,7 +61,15 @@ public static class Endpoints
                 {
                     user.Locale = language;
                     await db.SaveChangesAsync();
-                    await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AccountService.Principal(user));
+                    // The new cookie keeps the session's ID token (for signing out at the provider) and its tokens for
+                    // calls to other apps.
+                    var principal = AccountService.Principal(user);
+                    if (context.User.FindFirst(SuiteTokenStore.SessionClaim) is { } session)
+                    {
+                        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(session.Type, session.Value));
+                    }
+                    var current = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, current.Properties);
                 }
             }
             return Results.LocalRedirect(IsLocal(returnUrl) ? returnUrl : "/");
@@ -87,7 +98,8 @@ public static class Endpoints
 
 /// <summary>
 /// Everything the application stores about a person, for access requests: the account, team memberships, the
-/// handovers they wrote or received, their amendments and follow-ups, and the audit entries of their actions.
+/// handovers they wrote or received, their amendments and follow-ups, the equipment problems they reported, and the
+/// audit entries of their actions.
 /// </summary>
 public static class PersonalData
 {
@@ -107,6 +119,7 @@ public static class PersonalData
             .Where(a => a.AuthorId == userId || a.AcknowledgedById == userId).OrderBy(a => a.CreatedUtc).ToListAsync();
         var followUps = await db.FollowUps.AsNoTracking()
             .Where(f => f.AssigneeId == userId || f.CompletedById == userId).OrderBy(f => f.CreatedUtc).ToListAsync();
+        var equipmentProblems = await db.EquipmentProblems.AsNoTracking().Where(p => p.ReportedById == userId).OrderBy(p => p.CreatedUtc).ToListAsync();
         var audit = await db.AuditEntries.AsNoTracking().Where(e => e.ActorId == userId).OrderBy(e => e.Utc).ToListAsync();
         return new
         {
@@ -156,6 +169,16 @@ public static class PersonalData
                 status = f.Status.ToString(),
                 f.DueDate,
                 f.CompletedUtc,
+            }),
+            equipmentProblems = equipmentProblems.Select(p => new
+            {
+                id = p.Uid,
+                kind = p.Kind.ToString(),
+                item = $"{p.ItemTag} {p.ItemName}",
+                p.Note,
+                p.CreatedUtc,
+                p.LinkedUtc,
+                p.ProblemUrl,
             }),
             audit = audit.Select(e => new { e.Utc, e.Action, e.Target }),
         };
