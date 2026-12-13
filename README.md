@@ -144,8 +144,9 @@ SAMPLE_DATA=true DEFAULT_LANGUAGE=en docker compose up -d
 This adds three teams (Reception, Warehouse and Facilities) with work areas, two templates, an administrator, a
 supervisor, six employees and a week of handovers: acknowledged ones, ones waiting for acknowledgement, open and
 overdue follow-ups, a draft of the shift in progress and two amendments. Sign in as `admin@example.com`,
-`supervisor@example.com` or `oliver@example.com` (a warehouse employee with a handover to acknowledge) with the
-password `demo-password`. The sample data is added only to an empty database; never enable it in production.
+`supervisor@example.com` or `oliver@example.com` (a warehouse employee with a handover to acknowledge and an open
+follow-up at any hour) with the password `demo-password`. The sample data is added only to an empty database; never
+enable it in production.
 
 ### From a release
 

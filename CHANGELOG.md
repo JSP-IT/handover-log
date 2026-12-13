@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- The sample data and the suite's demo data give every warehouse employee something to do at any hour of the day.
+  The people of a team take turns so that the same person wrote the latest handover (`oliver@example.com` always
+  has it to acknowledge), the follow-ups of a handover go to the next in turn, and every warehouse shift leaves a
+  follow-up. Before, at some hours the sample warehouse employee had nothing waiting, and two tests failed between
+  12:00 and 13:00 UTC.
+
 ## [0.4.0] - 2026-12-13
 
 Open follow-ups go as tasks to Business Checklists and Employee Onboarding, apps of JSP-IT Business Suite, and their

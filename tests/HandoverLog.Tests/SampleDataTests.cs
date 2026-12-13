@@ -1,6 +1,8 @@
+using System.Globalization;
 using HandoverLog.Data;
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
+using HandoverLog.Suite;
 using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Tests;
@@ -49,5 +51,50 @@ public sealed class SampleDataTests
         var search = await app.Handovers.HistoryAsync(Actor.For(await check.Users.SingleAsync(u => u.Role == UserRole.Supervisor)),
             new HistoryQuery { Text = language == "fi" ? "kylmähuoneen" : "cold room" });
         Assert.NotEmpty(search.Items);
+    }
+
+    /// <summary>
+    /// Every hour of the day on which the clocks go forward in Helsinki (28 March 2027) and, at half past, of the day on
+    /// which they go back (31 October 2027).
+    /// </summary>
+    public static TheoryData<DateTimeOffset> HoursOfTheDay()
+    {
+        var data = new TheoryData<DateTimeOffset>();
+        for (var hour = 0; hour < 24; hour++)
+        {
+            data.Add(new DateTimeOffset(2027, 3, 28, hour, 0, 0, TimeSpan.Zero));
+            data.Add(new DateTimeOffset(2027, 10, 31, hour, 30, 0, TimeSpan.Zero));
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(HoursOfTheDay))]
+    public async Task Every_sample_warehouse_employee_has_something_waiting_at_any_hour(DateTimeOffset now)
+    {
+        await using var app = await TestApp.CreateAsync();
+        app.Time.Now = now;
+        await using (var db = await app.Db.CreateDbContextAsync())
+        {
+            await SampleData.SeedAsync(db, app.Time, "en");
+        }
+
+        await using var check = await app.Db.CreateDbContextAsync();
+        var at = now.ToString("u", CultureInfo.InvariantCulture);
+        foreach (var email in new[] { "oliver@example.com", "sofia@example.com", "leo@example.com" })
+        {
+            var person = Actor.For(await check.Users.SingleAsync(u => u.Email == email));
+            var counts = await SuiteSummary.CountAsync(person, app.Db, app.Settings, default);
+            Assert.True(counts.MyFollowUps > 0, $"{email} has no open follow-up at {at}.");
+            var notifications = await SuiteNotifications.ItemsAsync(person, now.UtcDateTime - SuiteNotifications.DefaultRange, app.Settings, app.Db, "en",
+                "https://handovers.example.com", default);
+            Assert.True(notifications.Count > 0, $"{email} has no notifications at {at}.");
+
+            // The sample employee of the README always has the latest warehouse handover to acknowledge.
+            if (email == "oliver@example.com")
+            {
+                Assert.True(counts.ToAcknowledge > 0, $"{email} has no handover to acknowledge at {at}.");
+            }
+        }
     }
 }
