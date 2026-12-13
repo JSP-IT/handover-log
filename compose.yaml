@@ -30,6 +30,9 @@ services:
       SUITE_INTERNAL_URL: ${SUITE_INTERNAL_URL:-}
       # Equipment problems to Equipment Checkout (optional, with single sign-on): its internal address.
       SUITE_EQUIPMENT_URL: ${SUITE_EQUIPMENT_URL:-}
+      # Follow-ups as tasks (optional, with single sign-on): the internal addresses of Business Checklists and
+      # Employee Onboarding, separated by commas.
+      SUITE_TASK_URLS: ${SUITE_TASK_URLS:-}
     volumes:
       - data:/data
     restart: unless-stopped

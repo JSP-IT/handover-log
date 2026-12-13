@@ -1,6 +1,18 @@
-@* The actions on a follow-up of a submitted handover: complete or cancel with a note, reopen, or reassign. *@
+@* The actions on a follow-up of a submitted handover: complete or cancel with a note, reopen, reassign, or send it as a
+   task to another app of JSP-IT Business Suite (with SUITE_TASK_URLS and single sign-on). *@
 @inject HandoverService Handovers
+@inject FollowUpTaskService Tasks
 
+@if (sendMessage is not null)
+{
+    <div class="alert @(sendOk ? "alert-ok" : "alert-warn") no-print" role="@(sendOk ? "status" : "alert")">
+        <span>@sendMessage</span>
+        @if (signIn)
+        {
+            <a href="@SignInUrl" data-enhance-nav="false">@T["followup.task.sign_in_link"]</a>
+        }
+    </div>
+}
 <div class="fu-actions no-print">
     @if (FollowUp.Status == FollowUpStatus.Open)
     {
@@ -9,6 +21,62 @@
             <button type="button" class="btn btn-secondary btn-sm" @onclick="() => mode = Mode.Complete">✓ @T["followup.complete"]</button>
             <button type="button" class="btn btn-ghost btn-sm" @onclick="StartReassign">@T["followup.reassign"]</button>
             <button type="button" class="btn btn-ghost btn-sm" @onclick="() => mode = Mode.Cancel">@T["followup.cancel"]</button>
+            @if (Tasks.Enabled)
+            {
+                <button type="button" class="btn btn-ghost btn-sm" aria-label="@T["followup.task.send_label", FollowUp.Title]" @onclick="StartSendAsync">↗ @T["followup.task.send"]</button>
+            }
+        }
+        else if (mode == Mode.Send)
+        {
+            <fieldset class="stack-sm task-send">
+                <legend>@T["followup.task.send"]</legend>
+                <p class="hint">@T["followup.task.intro"]</p>
+                @if (targets is null)
+                {
+                    <p class="small muted" role="status">@T["app.loading"]</p>
+                }
+                else
+                {
+                    @foreach (var source in targets.Sources.Where(s => s.State == TaskCallState.Unavailable))
+                    {
+                        <p class="small" role="status">@T["followup.task.unavailable", source.Name]</p>
+                    }
+                    @if (!targets.SignIn && Usable.Count == 0 && targets.Sources.All(s => s.State != TaskCallState.Unavailable))
+                    {
+                        <p class="small">@T["followup.task.none"]</p>
+                    }
+                    @foreach (var source in Usable)
+                    {
+                        <fieldset class="stack-sm">
+                            <legend>@source.Name</legend>
+                            @if (FollowUp.Tasks.Any(t => t.App == source.App))
+                            {
+                                <p class="hint">@T["followup.task.already_sent"]</p>
+                            }
+                            @foreach (var target in source.Targets)
+                            {
+                                var value = source.App + "/" + target.Id;
+                                var inputId = $"task-{FollowUp.Id}-{source.App}-{target.Id}".Replace(':', '-').Replace('.', '-');
+                                <div class="check">
+                                    <input type="radio" id="@inputId" name="task-target-@FollowUp.Id" value="@value" checked="@(choice == value)"
+                                           @onchange="() => choice = value" />
+                                    <label for="@inputId">
+                                        <strong>@target.Title</strong>
+                                        @if (target.Detail.Length > 0)
+                                        {
+                                            <span class="muted"> · @target.Detail</span>
+                                        }
+                                    </label>
+                                </div>
+                            }
+                        </fieldset>
+                    }
+                }
+                <div class="row">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(busy || choice is null)" @onclick="SendAsync">@(busy ? T["followup.task.sending"] : T["followup.task.confirm"])</button>
+                    <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseSend">@T["app.cancel"]</button>
+                </div>
+            </fieldset>
         }
         else if (mode == Mode.Reassign)
         {
@@ -49,6 +117,7 @@
         Complete,
         Cancel,
         Reassign,
+        Send,
     }
 
     [Parameter, EditorRequired]
@@ -71,6 +140,93 @@
     private int? assigneeId;
     private DateOnly? dueDate;
     private bool busy;
+    private TaskTargets? targets;
+    private string? choice;
+    private string? sendMessage;
+    private bool sendOk;
+    private bool signIn;
+
+    /// <summary>The apps that answered with places for tasks; an app without any (no role there) is left out.</summary>
+    private List<TaskSource> Usable => targets is null ? [] : [.. targets.Sources.Where(s => s.State == TaskCallState.Ok && s.App is not null && s.Targets.Count > 0)];
+
+    private string SignInUrl => SingleSignOn.LoginPath + "?next=" + Uri.EscapeDataString($"/handovers/{FollowUp.HandoverId}");
+
+    private async Task StartSendAsync()
+    {
+        mode = Mode.Send;
+        choice = null;
+        targets = null;
+        sendMessage = null;
+        signIn = false;
+        await LoadTargetsAsync();
+    }
+
+    private async Task LoadTargetsAsync()
+    {
+        targets = await Tasks.TargetsAsync((await AuthState).User);
+        if (targets.SignIn)
+        {
+            ShowSendResult(TaskCallState.SignIn, "");
+        }
+    }
+
+    private void CloseSend()
+    {
+        mode = Mode.None;
+        targets = null;
+        choice = null;
+    }
+
+    private async Task SendAsync()
+    {
+        if (choice?.Split('/', 2) is not [var app, var target])
+        {
+            return;
+        }
+        var appName = targets?.Sources.FirstOrDefault(s => s.App == app)?.Name ?? app;
+        busy = true;
+        try
+        {
+            var state = await AuthState;
+            var outcome = await Tasks.SendAsync(state.User, state.User.Actor(), FollowUp.Id, app, target);
+            ShowSendResult(outcome.State, appName);
+            if (outcome.State == TaskCallState.Ok)
+            {
+                CloseSend();
+                await OnChanged.InvokeAsync();
+            }
+            else if (outcome.State == TaskCallState.NotFound)
+            {
+                // The place is gone there: the choices are loaded again.
+                choice = null;
+                await LoadTargetsAsync();
+            }
+        }
+        catch (HandoverException e)
+        {
+            sendOk = false;
+            signIn = false;
+            sendMessage = Display.Error(T, e);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ShowSendResult(TaskCallState state, string appName)
+    {
+        sendOk = state == TaskCallState.Ok;
+        signIn = state == TaskCallState.SignIn;
+        sendMessage = state switch
+        {
+            TaskCallState.Ok => T["followup.task.sent_ok", appName],
+            TaskCallState.SignIn => T["followup.task.sign_in"],
+            TaskCallState.NoAccess => T["followup.task.forbidden", appName],
+            TaskCallState.NotFound => T["followup.task.not_found", appName],
+            _ => T["followup.task.failed", appName],
+        };
+    }
 
     private void StartReassign()
     {

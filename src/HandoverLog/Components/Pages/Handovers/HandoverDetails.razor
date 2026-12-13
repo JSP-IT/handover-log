@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject HandoverService Handovers
 @inject HandoverChanges Changes
+@inject FollowUpTaskService Tasks
 
 <PageTitle>@(view?.Handover.Title ?? T["handover.title"]) – @T["app.name"]</PageTitle>
 
@@ -305,6 +306,21 @@ else
     }
 
     protected override async Task OnParametersSetAsync() => await ReloadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The status of the follow-ups' tasks in the other apps, asked once the page is interactive (each task at
+        // most once a minute). A change publishes the handover, which reloads the page; failures leave what was known.
+        if (firstRender && Tasks.Enabled && view is { CanWorkOnFollowUps: true } current)
+        {
+            var pending = current.Handover.FollowUps.Where(f => f.Tasks.Any(t => t.IsPending || (!t.DoneApplied && t.Status == FollowUpTask.Done)))
+                .Select(f => f.Id).ToList();
+            if (pending.Count > 0)
+            {
+                await Tasks.RefreshAsync((await AuthState).User, actor, pending);
+            }
+        }
+    }
 
     private async Task ReloadAsync()
     {

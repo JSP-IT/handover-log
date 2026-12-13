@@ -41,6 +41,8 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
 
     public DbSet<EquipmentProblem> EquipmentProblems => Set<EquipmentProblem>();
 
+    public DbSet<FollowUpTask> FollowUpTasks => Set<FollowUpTask>();
+
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     public DbSet<Settings> Settings => Set<Settings>();
@@ -202,6 +204,21 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
             // The person who reported it may be deleted later; the problem stays with the handover.
             problem.HasOne(p => p.ReportedBy).WithMany().HasForeignKey(p => p.ReportedById).OnDelete(DeleteBehavior.SetNull);
             problem.Ignore(p => p.IsLinked);
+        });
+
+        modelBuilder.Entity<FollowUpTask>(task =>
+        {
+            task.Property(t => t.App).HasMaxLength(FollowUpTask.AppMaxLength);
+            task.Property(t => t.AppName).HasMaxLength(FollowUpTask.AppNameMaxLength);
+            task.Property(t => t.TaskId).HasMaxLength(FollowUpTask.TaskIdMaxLength);
+            task.Property(t => t.TaskUrl).HasMaxLength(FollowUpTask.UrlMaxLength);
+            task.Property(t => t.Title).HasMaxLength(FollowUpTask.TitleMaxLength);
+            task.Property(t => t.Status).HasMaxLength(FollowUpTask.StatusMaxLength);
+            task.HasIndex(t => new { t.FollowUpId, t.App }).IsUnique();
+            task.HasOne(t => t.FollowUp).WithMany(f => f.Tasks).HasForeignKey(t => t.FollowUpId).OnDelete(DeleteBehavior.Cascade);
+            // The person who sent it may be deleted later; the link stays with the follow-up.
+            task.HasOne(t => t.SentBy).WithMany().HasForeignKey(t => t.SentById).OnDelete(DeleteBehavior.SetNull);
+            task.Ignore(t => t.IsPending);
         });
 
         modelBuilder.Entity<AuditEntry>(entry =>

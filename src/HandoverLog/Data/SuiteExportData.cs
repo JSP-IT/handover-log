@@ -48,6 +48,37 @@ public sealed record ExportSection(string Title, SectionKind Kind, string? Guida
 
 public sealed record ExportActivity(string Text, bool IsDone, string? Note);
 
+/// <summary>
+/// A follow-up sent as a task to another app of the suite: the link to the task there and its status as last known.
+/// When the status was last asked is not exported: the importing app asks again.
+/// </summary>
+public sealed record ExportFollowUpTask(
+    string App,
+    string AppName,
+    string TaskId,
+    string? TaskUrl,
+    string Title,
+    DateTime SentAt,
+    string? SentBy,
+    string? Status,
+    DateTime? DoneAt,
+    bool DoneApplied);
+
+/// <param name="Id"></param>
+/// <param name="Uid"></param>
+/// <param name="Title"></param>
+/// <param name="Detail"></param>
+/// <param name="Assignee"></param>
+/// <param name="DueDate"></param>
+/// <param name="Priority"></param>
+/// <param name="Status"></param>
+/// <param name="CreatedAt"></param>
+/// <param name="UpdatedAt"></param>
+/// <param name="CompletedAt"></param>
+/// <param name="CompletedBy"></param>
+/// <param name="CompletionNote"></param>
+/// <param name="Version"></param>
+/// <param name="Tasks">The tasks it was sent as in other apps. Missing (null) in documents of versions before 0.4.0.</param>
 public sealed record ExportFollowUp(
     int Id,
     Guid Uid,
@@ -62,7 +93,8 @@ public sealed record ExportFollowUp(
     DateTime? CompletedAt,
     string? CompletedBy,
     string? CompletionNote,
-    int Version);
+    int Version,
+    List<ExportFollowUpTask>? Tasks = null);
 
 public sealed record ExportAmendment(
     int Id,
@@ -197,7 +229,7 @@ public sealed class InvalidDocumentException(string detail) : Exception(detail);
 /// <summary>
 /// Moving the organisation's data from one JSP-IT Business Suite installation to another: the export document of the
 /// app's own content (teams and work areas, templates, handovers with their sections, activities, follow-ups,
-/// amendments and equipment problems, and the audit trail; no demo rows, passwords, security stamps, single sign-on subjects, API keys,
+/// amendments, equipment problems and the links of follow-ups sent as tasks, and the audit trail; no demo rows, passwords, security stamps, single sign-on subjects, API keys,
 /// webhook endpoints or their secrets), and its import into an empty app in one transaction. Records keep their ids;
 /// people are referred to by a reference in the document and matched by email address on import.
 /// </summary>
@@ -229,7 +261,8 @@ public static class SuiteExportData
                 || db.Handovers.Any(h => !h.IsDemo && (h.AuthorId == u.Id || h.RecipientId == u.Id || h.AcknowledgedById == u.Id))
                 || db.Amendments.Any(a => !a.Handover.IsDemo && (a.AuthorId == u.Id || a.AcknowledgedById == u.Id))
                 || db.FollowUps.Any(f => !f.Handover.IsDemo && (f.AssigneeId == u.Id || f.CompletedById == u.Id))
-                || db.EquipmentProblems.Any(p => !p.IsDemo && !p.Handover.IsDemo && p.ReportedById == u.Id))
+                || db.EquipmentProblems.Any(p => !p.IsDemo && !p.Handover.IsDemo && p.ReportedById == u.Id)
+                || db.FollowUpTasks.Any(t => !t.FollowUp.Handover.IsDemo && t.SentById == u.Id))
             .ToListAsync(ct);
         users = [.. users.OrderBy(u => u.Email, StringComparer.Ordinal).ThenBy(u => u.Id)];
         var refs = users.Select((u, i) => (u.Id, Ref: "u" + (i + 1).ToString(CultureInfo.InvariantCulture))).ToDictionary(p => p.Id, p => p.Ref);
@@ -265,7 +298,7 @@ public static class SuiteExportData
                 p.ItemUrl, p.SourceTitle, p.ProblemRef, p.ProblemUrl, p.ItemStatus, Ref(p.ReportedById), p.CreatedUtc, p.LinkedUtc));
 
         var handovers = (await db.Handovers.AsNoTracking().Include(h => h.Sections).Include(h => h.Activities).Include(h => h.FollowUps)
-                .Include(h => h.Amendments).Where(h => !h.IsDemo).AsSplitQuery().ToListAsync(ct))
+                .ThenInclude(f => f.Tasks).Include(h => h.Amendments).Where(h => !h.IsDemo).AsSplitQuery().ToListAsync(ct))
             .OrderBy(h => h.Id)
             .Select(h => new ExportHandover(h.Id, h.Uid, h.TeamId, h.WorkAreaId, h.TemplateId is { } templateId && templateIds.Contains(templateId) ? templateId : null,
                 h.Title, h.ShiftLabel, h.ShiftStartUtc, h.ShiftEndUtc, h.Priority, h.Status, h.Summary, Ref(h.AuthorId), h.SourceName, h.SourceApp,
@@ -274,7 +307,9 @@ public static class SuiteExportData
                 [.. h.Sections.OrderBy(x => x.SortOrder).ThenBy(x => x.Id).Select(x => new ExportSection(x.Title, x.Kind, x.Guidance, x.Required, x.Text, x.Checklist))],
                 [.. h.Activities.OrderBy(a => a.SortOrder).ThenBy(a => a.Id).Select(a => new ExportActivity(a.Text, a.IsDone, a.Note))],
                 [.. h.FollowUps.OrderBy(f => f.SortOrder).ThenBy(f => f.Id).Select(f => new ExportFollowUp(f.Id, f.Uid, f.Title, f.Detail, Ref(f.AssigneeId),
-                    f.DueDate, f.Priority, f.Status, f.CreatedUtc, f.UpdatedUtc, f.CompletedUtc, Ref(f.CompletedById), f.CompletionNote, f.Version))],
+                    f.DueDate, f.Priority, f.Status, f.CreatedUtc, f.UpdatedUtc, f.CompletedUtc, Ref(f.CompletedById), f.CompletionNote, f.Version,
+                    [.. f.Tasks.OrderBy(t => t.App, StringComparer.Ordinal).Select(t => new ExportFollowUpTask(t.App, t.AppName, t.TaskId, t.TaskUrl,
+                        t.Title, t.SentUtc, Ref(t.SentById), t.Status, t.DoneUtc, t.DoneApplied))]))],
                 [.. h.Amendments.OrderBy(a => a.Id).Select(a => new ExportAmendment(a.Id, a.Uid, Ref(a.AuthorId), a.CreatedUtc, a.Reason, a.Text,
                     a.AcknowledgedUtc, Ref(a.AcknowledgedById)))],
                 [.. problems[h.Id]]))
@@ -469,6 +504,22 @@ public static class SuiteExportData
                     $"{at}: completedAt does not match the status");
                 Person(f.Assignee, $"{at}: assignee");
                 Person(f.CompletedBy, $"{at}: completedBy");
+                var apps = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var (t, k) in (f.Tasks ?? []).Select((t, k) => (t, k)))
+                {
+                    var task = $"{at}.tasks[{k}]";
+                    Check(h.Status != HandoverStatus.Draft, $"{task}: a draft has no tasks");
+                    Check(t.App is { Length: > 0 and <= FollowUpTask.AppMaxLength } && t.App.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'),
+                        $"{task}: app is not a valid app id");
+                    Check(apps.Add(t.App), $"{task}: the follow-up has another task in {t.App}");
+                    Text(t.AppName, FollowUpTask.AppNameMaxLength, required: true, $"{task}: appName");
+                    Check(EquipmentCheckout.ValidRef(t.TaskId), $"{task}: taskId is not a valid id");
+                    Check(t.TaskUrl is null || EquipmentCheckout.ValidUrl(t.TaskUrl), $"{task}: taskUrl must be an http or https address of at most 500 characters");
+                    Text(t.Title, FollowUpTask.TitleMaxLength, required: true, $"{task}: title");
+                    Check(t.Status is null or FollowUpTask.Open or FollowUpTask.Done or FollowUpTask.Cancelled, $"{task}: status must be open, done or cancelled");
+                    Check(t.DoneAt is null || t.Status == FollowUpTask.Done, $"{task}: doneAt is only for a done task");
+                    Person(t.SentBy, $"{task}: sentBy");
+                }
             }
             foreach (var (a, j) in h.Amendments.Select((a, j) => (a, j)))
             {
@@ -663,6 +714,20 @@ public static class SuiteExportData
                     CompletedById = Id(f.CompletedBy),
                     CompletionNote = f.CompletionNote,
                     Version = f.Version,
+                    // The links to the tasks in other apps are kept; their status is asked again.
+                    Tasks = [.. (f.Tasks ?? []).Select(t => new FollowUpTask
+                    {
+                        App = t.App,
+                        AppName = t.AppName,
+                        TaskId = t.TaskId,
+                        TaskUrl = t.TaskUrl,
+                        Title = t.Title,
+                        SentUtc = t.SentAt,
+                        SentById = Id(t.SentBy),
+                        Status = t.Status,
+                        DoneUtc = t.DoneAt,
+                        DoneApplied = t.DoneApplied,
+                    })],
                 })],
                 Amendments = [.. h.Amendments.Select(a => new Amendment
                 {
