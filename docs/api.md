@@ -208,7 +208,7 @@ Answer `2xx` quickly and do the work afterwards.
 ## JSP-IT Business Suite endpoints
 
 With single sign-on configured, the app also implements integration contract 1 of the JSP-IT Business Suite: a
-dashboard summary, an activity feed, an agenda, demo data and a whole-installation export and import. They accept
+dashboard summary, an activity feed, an agenda, notifications, demo data and a whole-installation export and import. They accept
 only a person's access token (not API keys), and answer `404` when single sign-on is off.
 
 | Method and path | What it does |
@@ -216,6 +216,7 @@ only a person's access token (not API keys), and answer `404` when single sign-o
 | `GET /api/suite/summary` | Handovers to acknowledge, the person's open follow-ups, overdue follow-ups and drafts |
 | `GET /api/suite/feed` | The person's day: follow-ups due, handovers submitted for them to acknowledge, their own handovers acknowledged, and amendments to handovers they acknowledged |
 | `GET /api/suite/agenda` | The person's open follow-ups by their due day, over a range of up to 92 days |
+| `GET /api/suite/notifications` | What waits for the person, for the dashboard's bell: handovers and amendments to acknowledge, follow-ups given to them, and their follow-ups due soon or late, from `since` (RFC 3339; 30 days back without it) |
 | `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it |
 | `GET /api/suite/export` | All the organisation's data as one versioned JSON document (administrators) |
 | `GET`, `POST /api/suite/import` | Whether an import is possible; import an export into an empty installation (administrators) |
@@ -226,7 +227,7 @@ Their error bodies carry `error` (a stable code, never translated) and `message`
 - The checks answer RFC 9457 problem details (`application/problem+json`) with `error` and `message` as extension
   members next to `type`, `title` (in English) and `status`: 401 `unauthorized` or `invalid_token` (with
   `WWW-Authenticate: Bearer`), 403 `forbidden` (no role in the app, or not an administrator), 400 `validation` (a
-  parameter such as `date`, `from`, `to` or `tz`; the `title` says which) and 503 `unavailable` (the identity
+  parameter such as `date`, `from`, `to`, `tz` or `since`; the `title` says which) and 503 `unavailable` (the identity
   provider cannot be reached).
 - The import answers the JSON objects of the suite contract, with `message` added: 400
   `{"error": "unsupported_format", "message": …}`, 400 `{"error": "invalid_document", "message": …, "detail": …}`
@@ -236,6 +237,26 @@ Their error bodies carry `error` (a stable code, never translated) and `message`
 The export document keeps the equipment problems of each handover in `equipmentProblems` (the item in Equipment
 Checkout, the kind, the note, who reported it and when, and the addresses of the item and of the report there, once
 it has the report); the `urlRewrites` of an import move those addresses too.
+
+### Notifications
+
+The kinds are `handover_to_acknowledge` (`warning`, `danger` for an urgent handover; id `handover:<id>`, the time of
+submission), `amendment_to_acknowledge` (`warning`; `amendment:<id>`, the time of the amendment),
+`follow_up_assigned` (`info`; `followup:<id>:assigned`, the time of submission or of the latest reassignment by
+someone else), `follow_up_due` (`warning`; `followup:<id>:due`, the start of the day before the due day) and
+`follow_up_overdue` (`danger`; `followup:<id>:overdue`, the start of the day after the due day). Days are in the
+team's time zone. Every role can receive every kind, so `kinds` always lists all five. Each item links to the
+handover's page.
+
+### Suite bar
+
+With single sign-on and `SUITE_URL`, the pages show the dashboard's bell and messages. The app's server calls the
+dashboard's `GET /api/suite-bar` (at `SUITE_INTERNAL_URL`, or `SUITE_URL` without it) with the person's own access
+token, kept in the server's memory as for Equipment Checkout, with a 3-second limit, and keeps the checked answer for
+a minute per session. The pages get it from the open page's connection; for other clients the app has
+`GET /suite-bar` (the session cookie; the checked answer, or `204` when there is no bar) and
+`POST /suite-bar/messages/{id}/dismiss` (the session cookie and the antiforgery token; forwards the dismissal and
+answers `204`, also when the dashboard cannot be reached). Both answer with `Cache-Control: no-store`.
 
 ### Calls to Equipment Checkout
 

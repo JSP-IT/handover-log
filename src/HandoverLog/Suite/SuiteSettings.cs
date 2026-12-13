@@ -3,8 +3,9 @@ namespace HandoverLog.Suite;
 /// <summary>
 /// Single sign-on and JSP-IT Business Suite settings (integration contract 1). They are plain configuration keys, so
 /// the environment variables have the same names as in every other app of the suite: OIDC_ISSUER, OIDC_CLIENT_ID,
-/// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL, PUBLIC_URL and
-/// SUITE_EQUIPMENT_URL. The public address may also come from Email:AppUrl, which the email links already use.
+/// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL, SUITE_INTERNAL_URL,
+/// PUBLIC_URL and SUITE_EQUIPMENT_URL. The public address may also come from Email:AppUrl, which the email links
+/// already use.
 /// </summary>
 public sealed class SuiteSettings
 {
@@ -27,6 +28,12 @@ public sealed class SuiteSettings
     /// <summary>The suite dashboard, linked from the header, or empty.</summary>
     public string SuiteUrl { get; init; } = "";
 
+    /// <summary>
+    /// The dashboard's address for calls from the server (the suite bar), such as <c>http://portal:8080</c>, or empty to
+    /// call <see cref="SuiteUrl"/>.
+    /// </summary>
+    public string SuiteInternalUrl { get; init; } = "";
+
     /// <summary>The public base URL of the app without a trailing slash, or empty.</summary>
     public string PublicUrl { get; init; } = "";
 
@@ -41,6 +48,18 @@ public sealed class SuiteSettings
 
     /// <summary>Equipment problems are reported to Equipment Checkout: SUITE_EQUIPMENT_URL is set and single sign-on is on.</summary>
     public bool EquipmentEnabled => Enabled && EquipmentUrl.Length > 0;
+
+    /// <summary>
+    /// The suite bar (the bell with the person's unread notifications and the administrators' messages) is shown:
+    /// SUITE_URL is set and single sign-on is on.
+    /// </summary>
+    public bool SuiteBarEnabled => Enabled && SuiteUrl.Length > 0;
+
+    /// <summary>A single sign-on session keeps its tokens on the server: for Equipment Checkout or for the suite bar.</summary>
+    public bool KeepsTokens => EquipmentEnabled || SuiteBarEnabled;
+
+    /// <summary>The dashboard's address for calls from the server: SUITE_INTERNAL_URL, or SUITE_URL without it.</summary>
+    public string SuiteApiUrl => SuiteInternalUrl.Length > 0 ? SuiteInternalUrl : SuiteUrl;
 
     /// <summary>Password sign-in, the first-run setup page and password management are available.</summary>
     public bool LocalLogin => !Enabled || AllowLocalLogin;
@@ -102,6 +121,7 @@ public sealed class SuiteSettings
             ProviderName = Get("OIDC_PROVIDER_NAME"),
             AllowLocalLogin = localLogin,
             SuiteUrl = Get("SUITE_URL").TrimEnd('/'),
+            SuiteInternalUrl = Get("SUITE_INTERNAL_URL").TrimEnd('/'),
             PublicUrl = publicUrl.TrimEnd('/'),
             EquipmentUrl = equipmentUrls.Count > 0 ? equipmentUrls[0] : "",
         };
@@ -133,6 +153,10 @@ public sealed class SuiteSettings
         if (settings.SuiteUrl.Length > 0 && !IsHttpUrl(settings.SuiteUrl))
         {
             errors.Add("SUITE_URL must start with https:// or http://");
+        }
+        if (settings.SuiteInternalUrl.Length > 0 && !IsHttpUrl(settings.SuiteInternalUrl))
+        {
+            errors.Add("SUITE_INTERNAL_URL must start with https:// or http://");
         }
         if (settings.EquipmentUrl.Length > 0 && !IsHttpUrl(settings.EquipmentUrl))
         {
