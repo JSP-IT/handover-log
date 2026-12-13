@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
 ### Fixed
 
 - The sample data and the suite's demo data give every warehouse employee something to do at any hour of the day.
@@ -156,7 +158,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/JSP-IT/handover-log/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/JSP-IT/handover-log/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JSP-IT/handover-log/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JSP-IT/handover-log/compare/v0.1.2...v0.2.0
