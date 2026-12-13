@@ -806,7 +806,8 @@ public sealed class HandoverService(
         return (followUp, handover);
     }
 
-    private static string FollowUpTarget(FollowUp followUp) => $"followup:{followUp.Id.ToString(CultureInfo.InvariantCulture)}";
+    /// <summary>The audit entries' target of a follow-up, such as "followup:12".</summary>
+    public static string FollowUpTarget(FollowUp followUp) => $"followup:{followUp.Id.ToString(CultureInfo.InvariantCulture)}";
 
     private static async Task<Handover> LoadAsync(HandoverDbContext db, int id, CancellationToken ct) =>
         await db.Handovers.Include(h => h.Team).Include(h => h.WorkArea).Include(h => h.Sections).Include(h => h.Activities)

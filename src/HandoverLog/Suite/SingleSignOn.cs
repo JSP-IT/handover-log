@@ -140,6 +140,8 @@ public static partial class SingleSignOn
         app.MapSuiteSummary();
         app.MapSuiteFeed();
         app.MapSuiteAgenda();
+        app.MapSuiteNotifications();
+        app.MapSuiteBar();
         app.MapSuiteDemo();
         app.MapSuiteExport();
     }
@@ -359,10 +361,11 @@ public static partial class SingleSignOn
         context.Properties.IsPersistent = false;
 
         // The session that this sign-in replaces no longer needs its tokens. With an integration that calls another
-        // app, the new session keeps its access and refresh tokens on the server; the cookie only names them.
+        // app, or the suite bar, the new session keeps its access and refresh tokens on the server; the cookie only
+        // names them.
         var tokens = http.RequestServices.GetRequiredService<SuiteTokenStore>();
         tokens.RemoveCookieSession(http);
-        if (suite.EquipmentEnabled && http.Items[PendingTokensKey] is SuiteTokenSet pending)
+        if (suite.KeepsTokens && http.Items[PendingTokensKey] is SuiteTokenSet pending)
         {
             ((ClaimsIdentity)context.Principal.Identity!).AddClaim(new Claim(SuiteTokenStore.SessionClaim, tokens.Add(user.Id, pending)));
         }

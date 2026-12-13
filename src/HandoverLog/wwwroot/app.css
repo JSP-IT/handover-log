@@ -179,6 +179,16 @@ a:hover { text-decoration: underline; }
 .lang-light button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .suite-link { color: var(--topbar-text); font-size: 0.85rem; font-weight: 550; white-space: nowrap; }
 .suite-link:hover { color: #fff; }
+/* The suite bar: the bell next to the link back to the dashboard, and the dashboard's messages under the top bar. */
+.suite-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; color: var(--topbar-text); }
+.suite-bell:hover { background: rgb(255 255 255 / 0.1); color: #fff; text-decoration: none; }
+.suite-bell svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.suite-bell-badge { position: absolute; top: -0.1rem; right: -0.2rem; min-width: 1.2rem; height: 1.2rem; padding: 0 0.3rem; border-radius: 999px; background: #fff; color: var(--topbar); font-size: 0.7rem; font-weight: 700; line-height: 1.2rem; text-align: center; }
+.suite-messages { max-width: 90rem; margin: 0.75rem auto 0; padding: 0 1.25rem; display: grid; gap: 0.5rem; }
+.suite-message { align-items: center; flex-wrap: wrap; }
+.suite-message p { flex: 1 1 20rem; }
+.suite-message a { color: inherit; font-weight: 650; text-decoration: underline; margin-left: 0.35rem; }
+main:focus { outline: none; }
 .mobile-nav { display: none; }
 
 @media (max-width: 60rem) {
@@ -364,7 +374,7 @@ fieldset:disabled { opacity: 0.75; }
 
 /* Printing: the handover page without navigation and buttons. */
 @media print {
-    .topbar, .footer, .no-print, .skip-link, .fu-actions, .ack-box, .btn { display: none !important; }
+    .topbar, .suite-messages, .footer, .no-print, .skip-link, .fu-actions, .ack-box, .btn { display: none !important; }
     body { background: #fff; }
     main { padding: 0; max-width: none; }
     .card { box-shadow: none; break-inside: avoid; }

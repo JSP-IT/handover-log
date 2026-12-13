@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Sections
 @inject NavigationManager Navigation
 @inject SuiteSettings Suite
 
@@ -21,6 +22,7 @@
                     @if (Suite.SuiteUrl.Length > 0)
                     {
                         <a class="suite-link" href="@(Suite.SuiteUrl + "/")">@T["sso.suite_link"]</a>
+                        <SectionOutlet SectionName="@SuiteBar.BellSection" />
                     }
                     <LanguageSwitch />
                     @if (context.User.IsSupervisor())
@@ -86,8 +88,13 @@
         </AuthorizeView>
     </div>
 </header>
+<AuthorizeView>
+    <Authorized>
+        <SuiteBar />
+    </Authorized>
+</AuthorizeView>
 
-<main id="main">
+<main id="main" tabindex="-1">
     @Body
 </main>
 <footer class="footer">@T["app.footer"]</footer>

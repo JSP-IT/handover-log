@@ -52,12 +52,14 @@ builder.Services.AddHttpClient(WebhookDispatcher.ClientName, client => client.Ti
 builder.Services.AddSingleton<WebhookDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
 
-// Calls to other apps of JSP-IT Business Suite as the signed-in person (only with SUITE_EQUIPMENT_URL and single
-// sign-on): the person's tokens stay on the server.
+// Calls to other apps of JSP-IT Business Suite as the signed-in person (only with single sign-on, and
+// SUITE_EQUIPMENT_URL or SUITE_URL): the person's tokens stay on the server.
 builder.Services.AddSingleton<SuiteTokenStore>();
 builder.Services.AddHttpClient(EquipmentCheckout.HttpClientName, client => client.Timeout = SuiteTokenStore.CallTimeout);
 builder.Services.AddSingleton<EquipmentCheckout>();
 builder.Services.AddSingleton<EquipmentProblemService>();
+builder.Services.AddHttpClient(SuiteBarClient.HttpClientName, client => client.Timeout = SuiteBarClient.Timeout);
+builder.Services.AddSingleton<SuiteBarClient>();
 
 builder.Services.Configure<EmailOptions>(config.GetSection("Email"));
 if (EmailOptions.PasswordFromFile(config) is { } smtpPassword)

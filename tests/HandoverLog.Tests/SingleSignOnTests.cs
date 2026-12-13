@@ -100,6 +100,30 @@ public sealed class SuiteSettingsTests
     }
 
     [Fact]
+    public void The_suite_bar_needs_single_sign_on_and_the_suite_url_and_calls_the_internal_address()
+    {
+        var sso = new Dictionary<string, string?>
+        {
+            ["OIDC_ISSUER"] = "https://auth.example.com/realms/suite",
+            ["OIDC_CLIENT_SECRET"] = "secret",
+            ["PUBLIC_URL"] = "https://handovers.example.com",
+        };
+        Assert.False(Load(new(sso)).SuiteBarEnabled);
+        Assert.False(Load(new(sso)).KeepsTokens);
+        Assert.False(Load(new() { ["SUITE_URL"] = "https://apps.example.com" }).SuiteBarEnabled);
+
+        var bar = Load(new(sso) { ["SUITE_URL"] = "https://apps.example.com/" });
+        Assert.Equal((true, true, "https://apps.example.com"), (bar.SuiteBarEnabled, bar.KeepsTokens, bar.SuiteApiUrl));
+        var inside = Load(new(sso) { ["SUITE_URL"] = "https://apps.example.com", ["SUITE_INTERNAL_URL"] = "http://portal:8080/" });
+        Assert.Equal(("http://portal:8080", "https://apps.example.com"), (inside.SuiteApiUrl, inside.SuiteUrl));
+        // The equipment integration alone keeps the tokens too, as before.
+        Assert.True(Load(new(sso) { ["SUITE_EQUIPMENT_URL"] = "http://equipment:8080" }).KeepsTokens);
+
+        var e = Assert.Throws<InvalidOperationException>(() => Load(new(sso) { ["SUITE_URL"] = "https://apps.example.com", ["SUITE_INTERNAL_URL"] = "portal:8080" }));
+        Assert.Contains("SUITE_INTERNAL_URL must start with", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Public_url_wins_over_the_email_link_address() =>
         Assert.Equal("https://handovers.example.com", Load(new()
         {
@@ -769,6 +793,8 @@ public sealed class SingleSignOnWithPasswordsTests(AppFactory plain) : IClassFix
         Assert.Contains("auth/oidc/login", login, StringComparison.Ordinal);
 
         Assert.Equal(HttpStatusCode.Redirect, (await PasswordSignInAsync(client, "admin@example.com")).StatusCode);
+        // A password session has no tokens, so there is no suite bar.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync(new Uri("/suite-bar", UriKind.Relative))).StatusCode);
         var users = await SingleSignOnTests.TextAsync(await client.GetAsync(new Uri("/admin/users", UriKind.Relative)));
         Assert.Contains("/admin/users/new", users, StringComparison.Ordinal);
         var account = await client.GetStringAsync(new Uri("/account", UriKind.Relative));
@@ -797,12 +823,14 @@ public sealed class SingleSignOnWithPasswordsTests(AppFactory plain) : IClassFix
         var client = SingleSignOnTests.Client(plain);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(new Uri("/auth/oidc/login", UriKind.Relative))).StatusCode);
         foreach (var url in new[] { "/api/suite/summary", "/api/suite/feed?date=2026-12-07&tz=Europe/Helsinki", "/api/suite/agenda?from=2026-12-07&to=2026-12-13",
-            "/api/suite/export", "/api/suite/import" })
+            "/api/suite/notifications", "/api/suite/notifications?since=not-a-time", "/api/suite/export", "/api/suite/import" })
         {
             var response = await client.GetAsync(new Uri(url, UriKind.Relative));
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{url}: {response.StatusCode}");
             Assert.Empty(await response.Content.ReadAsStringAsync());
         }
+        // No suite bar either.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync(new Uri("/suite-bar", UriKind.Relative))).StatusCode);
         foreach (var method in new[] { HttpMethod.Get, HttpMethod.Post, HttpMethod.Delete })
         {
             using var request = new HttpRequestMessage(method, new Uri("/api/suite/demo", UriKind.Relative));
