@@ -141,6 +141,7 @@ internal static class ExampleData
                 [(T("Tilaisuuden ilmoittautumiset tarkistettu", "Event registrations checked"), true), (T("Kulkukorttien luovutus", "Hand over access cards"), false)],
                 [(T("Luovuta kulkukortit vierailijoille", "Give the access cards to the visitors"), Priority.Normal, 1)], Area: 0),
         ];
+        // Every warehouse shift leaves a follow-up for the next in turn, so that each of the three has one open at any hour.
         Content[] warehouseContent =
         [
             new(T("Aamuvuoro: kaksi toimitusta saapui", "Morning shift: two deliveries arrived"),
@@ -152,7 +153,7 @@ internal static class ExampleData
                 T("Kaikki illan lähetykset lähtivät. Trukin akku latauksessa.", "All evening shipments left. The forklift battery is charging."),
                 [T("Ei poikkeamia.", "Nothing unusual."), T("Lämpötilat normaalit.", "Temperatures normal."), T("Huomisen keräilylistat tulostettu.", "Tomorrow's picking lists printed.")],
                 [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Laiturit siivottu", "Docks cleaned"), true)],
-                [], Shift: 1, Area: 2),
+                [(T("Tarkista trukin akun lataus aamuvuorossa", "Check the forklift battery charge on the morning shift"), Priority.Normal, 1)], Shift: 1, Area: 2),
             new(T("Yövuoro: kylmähuoneen hälytys", "Night shift: cold room alarm"),
                 T("Kylmähuoneen lämpötilahälytys klo 02.40, ovi ollut raollaan. Lämpötila palautui 20 minuutissa.", "Cold room temperature alarm at 02:40; the door had been ajar. The temperature recovered in 20 minutes."),
                 [T("Tuotteet tarkistettu, ei hävikkiä.", "Products checked, no losses."), T("Hälytys kuitattu, oven tiiviste tarkistettava.", "Alarm reviewed; the door seal needs checking."), T("Aamun toimitus odottaa laiturilla 1.", "The morning delivery is waiting at dock 1.")],
@@ -179,9 +180,12 @@ internal static class ExampleData
 
         var handovers = new List<(Handover Handover, User? Acknowledger)>();
         var counter = 0;
+        // The authors take turns in their order so that the last one wrote the latest handover, whatever the time of day:
+        // the others always have it to acknowledge. The follow-ups of a handover go to the next in turn after its author.
         void Plan(Team team, Shift[] shifts, Content[] content, HandoverTemplate template, ExamplePerson[] authors, int everyNthDay, bool receive)
         {
-            var planned = new List<Handover>();
+            // The shifts that have ended, oldest first.
+            var ended = new List<(int Day, int Shift, DateTime Start, DateTime End)>();
             for (var day = -6; day <= 0; day++)
             {
                 var date = clock.Today.AddDays(day);
@@ -191,67 +195,75 @@ internal static class ExampleData
                 }
                 for (var s = 0; s < shifts.Length; s++)
                 {
-                    var shift = shifts[s];
-                    var start = clock.ToUtc(date, shift.StartMinute, GapHandling.ShiftForward)!.Value;
-                    var end = start.AddHours(shift.Hours);
-                    if (end > now)
+                    var start = clock.ToUtc(date, shifts[s].StartMinute, GapHandling.ShiftForward)!.Value;
+                    var end = start.AddHours(shifts[s].Hours);
+                    if (end <= now)
                     {
-                        continue;
+                        ended.Add((day, s, start, end));
                     }
-                    // Each shift has its own kind of content; the days take turns between them.
-                    var candidates = content.Where(x => x.Shift == s).ToArray();
-                    var c = candidates[Math.Abs(day) / everyNthDay % candidates.Length];
-                    var author = users[authors[counter % authors.Length].Key];
-                    counter++;
-                    var handover = new Handover
-                    {
-                        Team = team,
-                        WorkArea = c.Area < 0 || team.WorkAreas.Count == 0 ? null : team.WorkAreas[c.Area % team.WorkAreas.Count],
-                        Template = template,
-                        Title = c.Title,
-                        ShiftLabel = T(shift.FinnishLabel, shift.EnglishLabel),
-                        ShiftStartUtc = start,
-                        ShiftEndUtc = end,
-                        Priority = c.Priority,
-                        Status = HandoverStatus.Submitted,
-                        Summary = c.Summary,
-                        Author = author,
-                        CreatedUtc = end.AddMinutes(-20),
-                        UpdatedUtc = end.AddMinutes(-5),
-                        SubmittedUtc = end.AddMinutes(-5),
-                        IsDemo = isDemo,
-                    };
-                    var notes = 0;
-                    foreach (var section in template.Sections.OrderBy(s => s.SortOrder))
-                    {
-                        handover.Sections.Add(new HandoverSection
-                        {
-                            SortOrder = section.SortOrder,
-                            Title = section.Title,
-                            Kind = section.Kind,
-                            Guidance = section.Guidance,
-                            Required = section.Required,
-                            Text = section.Kind == SectionKind.Notes && notes < c.Notes.Length ? c.Notes[notes++] : null,
-                            Checklist = section.Kind == SectionKind.Checklist
-                                ? Checklist.Write(section.ItemList.Select((item, i) => new Checklist.Item(item, (counter + i) % 4 != 0)))
-                                : null,
-                        });
-                    }
-                    handover.Activities.AddRange(c.Activities.Select((a, i) => new HandoverActivity { SortOrder = i, Text = a.Text, IsDone = a.Done }));
-                    var followUps = c.FollowUps.Select((f, i) => new FollowUp
-                    {
-                        SortOrder = i,
-                        Title = f.Title,
-                        Priority = f.Priority,
-                        DueDate = f.DueDays is { } days ? DateOnly.FromDateTime(clock.ToLocal(end)).AddDays(days) : null,
-                        Assignee = users[authors[(counter + 1) % authors.Length].Key],
-                        CreatedUtc = handover.CreatedUtc,
-                        UpdatedUtc = handover.CreatedUtc,
-                    });
-                    handover.FollowUps.AddRange(followUps);
-                    planned.Add(handover);
-                    db.Handovers.Add(handover);
                 }
+            }
+
+            var planned = new List<Handover>();
+            for (var n = 0; n < ended.Count; n++)
+            {
+                var (day, s, start, end) = ended[n];
+                var shift = shifts[s];
+                // Each shift has its own kind of content; the days take turns between them.
+                var candidates = content.Where(x => x.Shift == s).ToArray();
+                var c = candidates[Math.Abs(day) / everyNthDay % candidates.Length];
+                var turn = authors.Length - 1 - ((ended.Count - 1 - n) % authors.Length);
+                var author = users[authors[turn].Key];
+                var assignee = users[authors[(turn + 1) % authors.Length].Key];
+                counter++;
+                var handover = new Handover
+                {
+                    Team = team,
+                    WorkArea = c.Area < 0 || team.WorkAreas.Count == 0 ? null : team.WorkAreas[c.Area % team.WorkAreas.Count],
+                    Template = template,
+                    Title = c.Title,
+                    ShiftLabel = T(shift.FinnishLabel, shift.EnglishLabel),
+                    ShiftStartUtc = start,
+                    ShiftEndUtc = end,
+                    Priority = c.Priority,
+                    Status = HandoverStatus.Submitted,
+                    Summary = c.Summary,
+                    Author = author,
+                    CreatedUtc = end.AddMinutes(-20),
+                    UpdatedUtc = end.AddMinutes(-5),
+                    SubmittedUtc = end.AddMinutes(-5),
+                    IsDemo = isDemo,
+                };
+                var notes = 0;
+                foreach (var section in template.Sections.OrderBy(s => s.SortOrder))
+                {
+                    handover.Sections.Add(new HandoverSection
+                    {
+                        SortOrder = section.SortOrder,
+                        Title = section.Title,
+                        Kind = section.Kind,
+                        Guidance = section.Guidance,
+                        Required = section.Required,
+                        Text = section.Kind == SectionKind.Notes && notes < c.Notes.Length ? c.Notes[notes++] : null,
+                        Checklist = section.Kind == SectionKind.Checklist
+                            ? Checklist.Write(section.ItemList.Select((item, i) => new Checklist.Item(item, (counter + i) % 4 != 0)))
+                            : null,
+                    });
+                }
+                handover.Activities.AddRange(c.Activities.Select((a, i) => new HandoverActivity { SortOrder = i, Text = a.Text, IsDone = a.Done }));
+                var followUps = c.FollowUps.Select((f, i) => new FollowUp
+                {
+                    SortOrder = i,
+                    Title = f.Title,
+                    Priority = f.Priority,
+                    DueDate = f.DueDays is { } days ? DateOnly.FromDateTime(clock.ToLocal(end)).AddDays(days) : null,
+                    Assignee = assignee,
+                    CreatedUtc = handover.CreatedUtc,
+                    UpdatedUtc = handover.CreatedUtc,
+                });
+                handover.FollowUps.AddRange(followUps);
+                planned.Add(handover);
+                db.Handovers.Add(handover);
             }
 
             // Every handover but the latest was acknowledged by the next shift; the latest waits.
