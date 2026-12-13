@@ -23,12 +23,35 @@
             }
             @if (FollowUp.CompletedUtc is { } completed && FollowUp.Status != FollowUpStatus.Open)
             {
-                <span>@(FollowUp.CompletedBy?.Name) · @Display.When(Clock, completed)</span>
+                <span>@(FollowUp.CompletedBy?.Name ?? CompletedByApp) · @Display.When(Clock, completed)</span>
             }
         </div>
         @if (!string.IsNullOrWhiteSpace(FollowUp.Detail))
         {
             <p class="small pre">@FollowUp.Detail</p>
+        }
+        @if (FollowUp.Tasks.Count > 0)
+        {
+            <ul class="fu-tasks small">
+                @foreach (var task in FollowUp.Tasks.OrderBy(t => t.SentUtc).ThenBy(t => t.Id))
+                {
+                    var label = T["followup.task.sent", task.AppName, task.Title];
+                    <li>
+                        @if (task.TaskUrl is { } url)
+                        {
+                            <a href="@url">@label</a>
+                        }
+                        else
+                        {
+                            <span>@label</span>
+                        }
+                        @if (task.Status is { } status)
+                        {
+                            <span class="badge @(status == FollowUpTask.Done ? "badge-ok" : "")">@(status == FollowUpTask.Done ? "✓ " : "")@StatusText(task)</span>
+                        }
+                    </li>
+                }
+            </ul>
         }
         @if (!string.IsNullOrWhiteSpace(FollowUp.CompletionNote))
         {
@@ -60,4 +83,17 @@
     private ZoneClock Clock => Settings.ClockFor(FollowUp.Handover?.Team);
 
     private bool Overdue => Display.Overdue(FollowUp, Clock);
+
+    /// <summary>The app whose task, when done there, marked the follow-up done here.</summary>
+    private string? CompletedByApp => FollowUp.CompletedById is null && FollowUp.Status == FollowUpStatus.Done
+        ? FollowUp.Tasks.FirstOrDefault(t => t.Status == FollowUpTask.Done && t.DoneApplied)?.AppName
+        : null;
+
+    private string StatusText(FollowUpTask task) => task.Status switch
+    {
+        FollowUpTask.Done when task.DoneUtc is { } done => T["followup.task.status.done_on", Formats.Date(Clock.LocalDate(done))],
+        FollowUpTask.Done => T["followup.task.status.done"],
+        FollowUpTask.Cancelled => T["followup.task.status.cancelled"],
+        _ => T["followup.task.status.open"],
+    };
 }

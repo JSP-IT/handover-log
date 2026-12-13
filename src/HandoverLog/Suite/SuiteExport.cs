@@ -197,6 +197,10 @@ public static class SuiteExport
                     Handovers = [.. data.Handovers.Select(h => h with
                     {
                         SourceUrl = Rewrite(h.SourceUrl, rewrites),
+                        FollowUps = [.. h.FollowUps.Select(f => f with
+                        {
+                            Tasks = f.Tasks?.Select(t => t with { TaskUrl = Rewrite(t.TaskUrl, rewrites) }).ToList(),
+                        })],
                         EquipmentProblems = h.EquipmentProblems?.Select(p => p with
                         {
                             ItemUrl = Rewrite(p.ItemUrl, rewrites),

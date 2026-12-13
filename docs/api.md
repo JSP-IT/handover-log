@@ -236,7 +236,9 @@ Their error bodies carry `error` (a stable code, never translated) and `message`
 
 The export document keeps the equipment problems of each handover in `equipmentProblems` (the item in Equipment
 Checkout, the kind, the note, who reported it and when, and the addresses of the item and of the report there, once
-it has the report); the `urlRewrites` of an import move those addresses too.
+it has the report); the `urlRewrites` of an import move those addresses too. From version 0.4.0 it also keeps the
+tasks each follow-up was sent as in `tasks` (the app's id and name, the task's id, address and title there, who sent
+it and when, and the last known status), and the `urlRewrites` move the task addresses as well.
 
 ### Notifications
 
@@ -267,6 +269,19 @@ person's own access token: `GET /api/suite/equipment?q=…&limit=20` to find an 
 report it. The access and refresh tokens stay in the server's memory, keyed by a random id in the session cookie;
 they are refreshed shortly before they expire and discarded at sign-out. A restart forgets them, and the person is
 asked to sign in again. Each call has a 5-second limit; the answers are checked before anything is stored.
+
+### Calls to Business Checklists and Employee Onboarding
+
+With `SUITE_TASK_URLS` set to the internal addresses of the apps that take tasks (for example
+`http://checklists:3000,http://onboarding:8080`) and single sign-on on, the app uses the task endpoints of the suite
+contract from the server, as the signed-in person, with the person's own access token kept as above:
+`GET /api/suite/tasks/targets` of every address in parallel when someone chooses *Send as a task* on an open
+follow-up, `POST /api/suite/tasks` with `Idempotency-Key: handover-log:followup:<follow-up id>:<app>` to create the
+task, and `GET /api/suite/tasks?ids=…` (at most 50 ids per call) for its status. The status is asked when someone
+who may work on the follow-ups opens a handover's page or the follow-up list, at most once a minute per task and only
+for tasks that are not yet `done` or `cancelled`. A task that becomes `done` marks the follow-up done once, in the
+name of the other app; a person who opens it again keeps it open. Each call has a 5-second limit; the answers are
+checked before anything is stored, and nothing is stored when the task was not created.
 
 ## Versioning
 

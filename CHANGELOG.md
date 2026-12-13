@@ -6,6 +6,29 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+Open follow-ups go as tasks to Business Checklists and Employee Onboarding, apps of JSP-IT Business Suite, and their
+status comes back.
+
+### Added
+
+- *Send as a task* on an open follow-up of a submitted handover, with single sign-on and `SUITE_TASK_URLS`: the
+  targets of every configured app (a new one-off checklist in Business Checklists, the onboardings in progress in
+  Employee Onboarding), asked in parallel as the signed-in person; the task gets the follow-up's title, details, due
+  date and person (by email address) and a link back to the handover. Sent with
+  `Idempotency-Key: handover-log:followup:<follow-up id>:<app>`, so sending again gives the same task. In the audit
+  trail as `followup.sent_as_task`.
+- The follow-up shows "Sent as a task to *app*: *title*" with a link to the task and its status (open, done or
+  cancelled). The status is asked with `GET /api/suite/tasks?ids=` when someone who may work on the follow-ups opens
+  a handover or the follow-up list, at most once a minute per task and only while the task is not done or
+  cancelled. A done task marks the follow-up done once, in the name of the other app (shown as the one who completed
+  it); reopening it keeps it open.
+- `SUITE_TASK_URLS`, the internal addresses of the apps that take tasks, separated by commas. The single sign-on
+  tokens of a session are kept in the server's memory also with it.
+- The suite export and import keep the tasks of each follow-up (`tasks`), and `urlRewrites` move their addresses.
+  A person's data export lists the follow-ups they sent as tasks.
+
 ## [0.3.0] - 2026-12-13
 
 Notifications and messages of the JSP-IT Business Suite dashboard (integration contract 1).
@@ -125,7 +148,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JSP-IT/handover-log/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JSP-IT/handover-log/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JSP-IT/handover-log/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/JSP-IT/handover-log/compare/v0.1.1...v0.1.2

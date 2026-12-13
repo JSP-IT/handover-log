@@ -442,20 +442,27 @@ public sealed class HandoverService(
     }
 
     public Task CompleteFollowUpAsync(Actor actor, int followUpId, string? note, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, null, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, null, null, ct);
+
+    /// <summary>
+    /// Marks a follow-up done because the task it was sent as is done in another app of the suite: the other app is
+    /// the one who completed it, at the time it was done there (or now, if that is later).
+    /// </summary>
+    public Task CompleteFollowUpFromTaskAsync(int followUpId, string appName, DateTime? doneUtc, CancellationToken ct = default) =>
+        ChangeFollowUpAsync(Actor.Integration(appName), followUpId, FollowUpStatus.Done, null, null, doneUtc, ct);
 
     /// <summary>
     /// Marks a follow-up done only if <paramref name="versionMatches"/> accepts its current version (the API's
     /// <c>If-Match</c>); otherwise refuses with <c>version_mismatch</c> and changes nothing. Null accepts any version.
     /// </summary>
     public Task CompleteFollowUpIfMatchAsync(Actor actor, int followUpId, string? note, Func<int, bool>? versionMatches, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, versionMatches, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Done, note, versionMatches, null, ct);
 
     public Task CancelFollowUpAsync(Actor actor, int followUpId, string? note, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Cancelled, note, null, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Cancelled, note, null, null, ct);
 
     public Task ReopenFollowUpAsync(Actor actor, int followUpId, CancellationToken ct = default) =>
-        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Open, null, null, ct);
+        ChangeFollowUpAsync(actor, followUpId, FollowUpStatus.Open, null, null, null, ct);
 
     /// <summary>Gives a follow-up of a submitted handover to another member of the team (or nobody), with a new due date.</summary>
     public async Task ReassignFollowUpAsync(Actor actor, int followUpId, int? assigneeId, DateOnly? dueDate, CancellationToken ct = default)
@@ -644,6 +651,7 @@ public sealed class HandoverService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var teams = await Access.VisibleTeamsAsync(db, actor, ct);
         var followUps = db.FollowUps.AsNoTracking().Include(f => f.Handover).ThenInclude(h => h.Team).Include(f => f.Assignee).Include(f => f.CompletedBy)
+            .Include(f => f.Tasks)
             .Where(f => f.Handover.Status != HandoverStatus.Draft);
         if (teams is not null)
         {
@@ -733,14 +741,15 @@ public sealed class HandoverService(
         handovers.Include(h => h.Team).Include(h => h.WorkArea).Include(h => h.Template).Include(h => h.Author).Include(h => h.Recipient)
             .Include(h => h.AcknowledgedBy).Include(h => h.Sections).Include(h => h.Activities)
             .Include(h => h.FollowUps).ThenInclude(f => f.Assignee).Include(h => h.FollowUps).ThenInclude(f => f.CompletedBy)
+            .Include(h => h.FollowUps).ThenInclude(f => f.Tasks)
             .Include(h => h.Amendments).ThenInclude(a => a.Author).Include(h => h.Amendments).ThenInclude(a => a.AcknowledgedBy);
 
     private static IQueryable<FollowUp> OpenFollowUps(HandoverDbContext db) =>
-        db.FollowUps.AsNoTracking().Include(f => f.Handover).ThenInclude(h => h.Team).Include(f => f.Assignee)
+        db.FollowUps.AsNoTracking().Include(f => f.Handover).ThenInclude(h => h.Team).Include(f => f.Assignee).Include(f => f.Tasks)
             .Where(f => f.Status == FollowUpStatus.Open && f.Handover.Status != HandoverStatus.Draft);
 
     private async Task ChangeFollowUpAsync(Actor actor, int followUpId, FollowUpStatus status, string? note, Func<int, bool>? versionMatches,
-        CancellationToken ct)
+        DateTime? completedUtc, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(actor);
         var cleanNote = Optional(note, Handover.NoteMaxLength, "note");
@@ -765,7 +774,7 @@ public sealed class HandoverService(
         }
 
         followUp.Status = status;
-        followUp.CompletedUtc = status == FollowUpStatus.Open ? null : now;
+        followUp.CompletedUtc = status == FollowUpStatus.Open ? null : completedUtc is { } at && at < now ? at : now;
         followUp.CompletedById = status == FollowUpStatus.Open ? null : actor.UserId;
         followUp.CompletionNote = status == FollowUpStatus.Open ? null : cleanNote;
         followUp.UpdatedUtc = now;

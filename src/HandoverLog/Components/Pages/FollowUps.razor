@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inject HandoverService Handovers
 @inject NavigationManager Navigation
+@inject FollowUpTaskService Tasks
 
 <PageTitle>@T["followups.title"] – @T["app.name"]</PageTitle>
 
@@ -116,6 +117,21 @@ else
     }
 
     private async Task LoadAsync() => items = await Handovers.FollowUpsAsync(actor, Query);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The status of the follow-ups' tasks in the other apps, asked once the page is interactive (each task at
+        // most once a minute); the list is loaded again when something changed. Failures leave what was known.
+        if (firstRender && Tasks.Enabled && items is not null)
+        {
+            var pending = items.Where(f => f.Tasks.Any(t => t.IsPending || (!t.DoneApplied && t.Status == FollowUpTask.Done))).Select(f => f.Id).ToList();
+            if (pending.Count > 0 && await Tasks.RefreshAsync((await AuthState).User, actor, pending) > 0)
+            {
+                await LoadAsync();
+                StateHasChanged();
+            }
+        }
+    }
 
     private async Task SetScopeAsync(string value)
     {

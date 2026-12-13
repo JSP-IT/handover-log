@@ -20,8 +20,9 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 
 ![Inbox: a handover waiting for acknowledgement, the person's follow-ups and the team's latest shifts](docs/screenshots/home.png)
 
-> **Status: v0.1.2.** The complete handover workflow, templates, follow-ups, amendments, history,
-> reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints, and a versioned integration API
+> **Status: v0.4.0.** The complete handover workflow, templates, follow-ups, amendments, history,
+> reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints (with equipment problems to
+> Equipment Checkout and follow-ups as tasks in other suite apps), and a versioned integration API
 > with webhooks, following version 1.0.0 of the JSP-IT interoperability standard (see
 > [Interoperability](#interoperability)). See the [changelog](CHANGELOG.md).
 
@@ -248,6 +249,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on, the header also gets the suite bar; see [below](#notifications-and-messages-in-the-suite). |
 | `SUITE_INTERNAL_URL` | (`SUITE_URL`) | The dashboard's internal address for the suite bar's calls from the server, for example `http://portal:8080`. |
 | `SUITE_EQUIPMENT_URL` | | Internal address of Equipment Checkout (0.3.0 or later), for example `http://equipment:8080`. With single sign-on, a handover's page then reports broken and missing equipment there; see [below](#equipment-problems-to-equipment-checkout). |
+| `SUITE_TASK_URLS` | | Internal addresses of the apps that take tasks, separated by commas, for example `http://checklists:3000,http://onboarding:8080`. With single sign-on, an open follow-up can then be sent as a task to Business Checklists or Employee Onboarding; see [below](#follow-ups-as-tasks-in-other-apps). |
 
 In the application, *Administration → Settings* holds the organisation name, its time zone and the retention
 periods.
@@ -332,6 +334,30 @@ works fully on its own.
 - The suite export and import keep the problems (`equipmentProblems`), and `urlRewrites` move their addresses. The
   demo data has no equipment problems: a linked problem needs a report that exists in Equipment Checkout.
 
+### Follow-ups as tasks in other apps
+
+In a suite installation, an open follow-up can be sent as a task to
+[Business Checklists](https://github.com/JSP-IT/business-checklists) (a new one-off checklist) or to an onboarding
+in progress in [Employee Onboarding](https://github.com/JSP-IT/employee-onboarding), and its status comes back. It
+needs single sign-on, apps that offer the suite's task endpoints, and `SUITE_TASK_URLS` set to their internal
+addresses (for example `http://checklists:3000,http://onboarding:8080` in the suite's Compose file). Without the
+setting the button is hidden and Handover Log works fully on its own.
+
+- *Send as a task* on an open follow-up lists where the task can go in each app, as the signed-in person sees it
+  there. Anyone who may work on the follow-up may send it; the task gets the follow-up's title, details, due date
+  and person (by email address), and a link back to the handover. The sending is in the handover's audit trail.
+- The call is made from the server as the signed-in person, with their own access token, so each app applies their
+  own role there. The follow-up is sent with `Idempotency-Key: handover-log:followup:<id>:<app>`: sending it again to
+  the same app gives the same task there, not a second one.
+- The follow-up then shows "Sent as a task to *app*: *title*", with a link to the task and its status (open, done
+  or cancelled). The status is asked when someone opens the handover or the follow-up list, at most once a minute
+  per task. When the task is done, the follow-up is marked done, once, in the name of the other app; a person who
+  opens it again keeps it open. A cancelled task only shows its status.
+- When an app cannot be reached (5-second limit), refuses (no role there) or needs a new sign-in, the follow-up shows
+  why and nothing changes; sending can be tried again.
+- The suite export and import keep the links (`tasks` of a follow-up), and `urlRewrites` move their addresses. The
+  demo data has no sent follow-ups: a link needs a task that exists in the other app.
+
 ## Integration API and webhooks
 
 Other systems can work with handovers through a versioned API under `/api/v1`, described in OpenAPI 3.1 at
@@ -371,12 +397,12 @@ version **1.0.0**:
 
 | Area | In Handover Log | Tests |
 | --- | --- | --- |
-| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls another app only with `SUITE_EQUIPMENT_URL` (Equipment Checkout, with a time limit and nothing lost when it is down) and, for the suite bar, the dashboard with `SUITE_URL` (3-second limit, no bar when it is down); webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `SuiteBarTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
+| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls another app only with `SUITE_EQUIPMENT_URL` (Equipment Checkout, with a time limit and nothing lost when it is down), `SUITE_TASK_URLS` (Business Checklists and Employee Onboarding, likewise) and, for the suite bar, the dashboard with `SUITE_URL` (3-second limit, no bar when it is down); webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `SuiteBarTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
 | 2. Versioned REST APIs and OpenAPI | `/api/v1` described in OpenAPI 3.1; errors with `error` and `message` (on `/api/suite` too); `{"items", "nextCursor"}` lists; `ETag`, and `If-Match` with `412 version_mismatch`; `Cache-Control: no-store`; unknown request fields ignored. | `ApiTests`, `OpenApiExampleTests` (every example of the document against its schema), `SuiteEndpointTests`, and the CI step that lints the document with vacuum and the standard's ruleset |
 | 3. Identifiers | App id `handover-log`; a random installation id created at the first start; UUIDs for resources and events; people matched by email in an import. | `InteroperabilityTests` (`id`, `source`, `type` and `subject` against `common.schema.json`), `SuiteExportDataTests` (ids kept in a round trip) |
 | 4. Optional OpenID Connect | Authorization code flow with PKCE, `state` and `nonce`; linking by `sub`, then by verified email; bearer tokens for the API with the person's own permissions; `AUTH_LOCAL_LOGIN`. | `SingleSignOnTests`, `SsoLinkingTests`, `SsoIdentityTests`, `SuiteSettingsTests` |
 | 5. Events and webhooks | CloudEvents 1.0 (`fi.jsp-it.handover-log.<entity>.<action>.v1`) with Standard Webhooks signatures; off by default; retries for about a day; a delivery log. | `InteroperabilityTests` (every emitted event against the standard's `event.schema.json` and its type's schema), `WebhookSignatureTests` (the standard's test vectors), `WebhookDeliveryTests`, `EventSchemaTests` |
-| 6. Idempotency and retries | `Idempotency-Key` on both `POST` endpoints, per caller, with a fingerprint of the method, path and body; `Idempotent-Replayed: true` on a repeat. An equipment problem is reported to Equipment Checkout with a key of its own, and *Try again* sends the same key and body. | `ApiTests.A_checklist_app_creates_a_handover_once_per_idempotency_key`, `ApiTests.Requests_at_the_same_moment_with_one_key_create_one_handover`, `IdempotencyStoreTests` |
+| 6. Idempotency and retries | `Idempotency-Key` on both `POST` endpoints, per caller, with a fingerprint of the method, path and body; `Idempotent-Replayed: true` on a repeat. An equipment problem is reported to Equipment Checkout with a key of its own, and *Try again* sends the same key and body; a follow-up is sent as a task with `handover-log:followup:<id>:<app>`. | `ApiTests.A_checklist_app_creates_a_handover_once_per_idempotency_key`, `ApiTests.Requests_at_the_same_moment_with_one_key_create_one_handover`, `IdempotencyStoreTests`, `FollowUpTaskTests.Sending_again_to_the_same_app_gives_the_same_task_and_another_app_gets_its_own` |
 | 7. Data import and export | The whole installation as `handover-log-suite-export` (`formatVersion` 1) through the suite endpoints; each person's data as JSON; CSV files in each language's convention; PDF only for reading. | `SuiteExportDataTests`, `SuiteEndpointTests.The_suite_moves_the_data_to_an_empty_app`, `HttpTests.Personal_data_export_contains_only_the_signed_in_user`, `ReportTests` |
 | 8. Finnish and English | Every page, email, PDF, CSV heading and API message in both; the page's `lang` follows its language; dates and numbers with the platform's locale data. | `LocalizationTests` (the keys of both languages), `HttpTests.The_signed_in_users_language_wins_over_the_browsers`, `ReportTests`, and the Finnish messages checked in `ApiTests` and `SuiteEndpointTests` |
 | 9. Accessibility and user interface | The standard's target WCAG 2.2 AA, in the light and dark themes; the link to the suite with `SUITE_URL`, and the suite bar's bell (its count in words for screen readers) and notices (the severity in words, the app's own notice colours); a translated explanation for a person without access. | `SingleSignOnTests.People_without_access_are_refused_with_a_translated_page_and_no_session`; `scripts/screenshots.mjs` checks the main pages with axe-core (WCAG 2.1 A and AA rules, both themes), run before a release, not in CI |
@@ -390,8 +416,9 @@ the API or the webhooks yet. The accessibility check is automated, not an audit.
 
 Handover Log stores what handovers need: users' names, email addresses, roles, language and password hashes; the
 handovers, their follow-ups, amendments and equipment problems, and who wrote, acknowledged, completed and reported
-them. With `SUITE_URL` or `SUITE_EQUIPMENT_URL`, the single sign-on tokens of a session are held in the server's
-memory only, for as long as the session lasts.
+them, and the links to the tasks that follow-ups were sent as. With `SUITE_URL`, `SUITE_EQUIPMENT_URL` or
+`SUITE_TASK_URLS`, the single sign-on tokens of a session are held in the server's memory only, for as long as the
+session lasts.
 
 - **Minimal data:** there are no fields for phone numbers, addresses or other personal details, and the forms ask
   writers not to record sensitive personal data. Logs contain ids and counts, never handover text, names or email

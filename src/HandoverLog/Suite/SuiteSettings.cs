@@ -4,8 +4,8 @@ namespace HandoverLog.Suite;
 /// Single sign-on and JSP-IT Business Suite settings (integration contract 1). They are plain configuration keys, so
 /// the environment variables have the same names as in every other app of the suite: OIDC_ISSUER, OIDC_CLIENT_ID,
 /// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL, SUITE_INTERNAL_URL,
-/// PUBLIC_URL and SUITE_EQUIPMENT_URL. The public address may also come from Email:AppUrl, which the email links
-/// already use.
+/// PUBLIC_URL, SUITE_EQUIPMENT_URL and SUITE_TASK_URLS. The public address may also come from Email:AppUrl, which the
+/// email links already use.
 /// </summary>
 public sealed class SuiteSettings
 {
@@ -43,11 +43,21 @@ public sealed class SuiteSettings
     /// </summary>
     public string EquipmentUrl { get; init; } = "";
 
+    /// <summary>
+    /// The internal base URLs of the apps that take tasks (SUITE_TASK_URLS, comma-separated), such as Business
+    /// Checklists and Employee Onboarding, without trailing slashes; empty when not set. A follow-up can then be sent
+    /// there as a task, with the signed-in person's own access token.
+    /// </summary>
+    public IReadOnlyList<string> TaskUrls { get; init; } = [];
+
     /// <summary>Single sign-on is on.</summary>
     public bool Enabled => Issuer.Length > 0;
 
     /// <summary>Equipment problems are reported to Equipment Checkout: SUITE_EQUIPMENT_URL is set and single sign-on is on.</summary>
     public bool EquipmentEnabled => Enabled && EquipmentUrl.Length > 0;
+
+    /// <summary>Follow-ups can be sent as tasks to other apps: SUITE_TASK_URLS is set and single sign-on is on.</summary>
+    public bool TasksEnabled => Enabled && TaskUrls.Count > 0;
 
     /// <summary>
     /// The suite bar (the bell with the person's unread notifications and the administrators' messages) is shown:
@@ -55,8 +65,8 @@ public sealed class SuiteSettings
     /// </summary>
     public bool SuiteBarEnabled => Enabled && SuiteUrl.Length > 0;
 
-    /// <summary>A single sign-on session keeps its tokens on the server: for Equipment Checkout or for the suite bar.</summary>
-    public bool KeepsTokens => EquipmentEnabled || SuiteBarEnabled;
+    /// <summary>A single sign-on session keeps its tokens on the server: for Equipment Checkout, for tasks or for the suite bar.</summary>
+    public bool KeepsTokens => EquipmentEnabled || TasksEnabled || SuiteBarEnabled;
 
     /// <summary>The dashboard's address for calls from the server: SUITE_INTERNAL_URL, or SUITE_URL without it.</summary>
     public string SuiteApiUrl => SuiteInternalUrl.Length > 0 ? SuiteInternalUrl : SuiteUrl;
@@ -124,6 +134,7 @@ public sealed class SuiteSettings
             SuiteInternalUrl = Get("SUITE_INTERNAL_URL").TrimEnd('/'),
             PublicUrl = publicUrl.TrimEnd('/'),
             EquipmentUrl = equipmentUrls.Count > 0 ? equipmentUrls[0] : "",
+            TaskUrls = [.. SplitUrls(Get("SUITE_TASK_URLS")).Distinct(StringComparer.OrdinalIgnoreCase)],
         };
 
         if (settings.Enabled)
@@ -161,6 +172,10 @@ public sealed class SuiteSettings
         if (settings.EquipmentUrl.Length > 0 && !IsHttpUrl(settings.EquipmentUrl))
         {
             errors.Add("SUITE_EQUIPMENT_URL must start with https:// or http://");
+        }
+        if (settings.TaskUrls.Any(u => !IsHttpUrl(u)))
+        {
+            errors.Add("SUITE_TASK_URLS must be addresses that start with https:// or http://, separated by commas");
         }
 
         return errors.Count == 0 ? settings : throw new InvalidOperationException("Invalid configuration: " + string.Join("; ", errors) + ".");

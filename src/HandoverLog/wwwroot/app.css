@@ -343,6 +343,10 @@ details.more > summary { cursor: pointer; font-weight: 600; color: var(--link); 
 .ho-meta { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; color: var(--ink-3); font-size: 0.8125rem; margin-top: 0.15rem; }
 .ho-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; justify-content: flex-end; }
 .fu-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fu-tasks { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.fu-tasks li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.task-send { flex: 1 1 100%; border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.75rem 1rem; }
+.task-send legend { font-weight: 650; padding: 0 0.25rem; }
 .pager { display: flex; justify-content: space-between; gap: 0.75rem; margin-top: 1rem; }
 
 /* Handover page */

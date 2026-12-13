@@ -98,8 +98,8 @@ public static class Endpoints
 
 /// <summary>
 /// Everything the application stores about a person, for access requests: the account, team memberships, the
-/// handovers they wrote or received, their amendments and follow-ups, the equipment problems they reported, and the
-/// audit entries of their actions.
+/// handovers they wrote or received, their amendments and follow-ups, the equipment problems they reported, the
+/// follow-ups they sent as tasks to other apps, and the audit entries of their actions.
 /// </summary>
 public static class PersonalData
 {
@@ -120,6 +120,7 @@ public static class PersonalData
         var followUps = await db.FollowUps.AsNoTracking()
             .Where(f => f.AssigneeId == userId || f.CompletedById == userId).OrderBy(f => f.CreatedUtc).ToListAsync();
         var equipmentProblems = await db.EquipmentProblems.AsNoTracking().Where(p => p.ReportedById == userId).OrderBy(p => p.CreatedUtc).ToListAsync();
+        var sentTasks = await db.FollowUpTasks.AsNoTracking().Include(t => t.FollowUp).Where(t => t.SentById == userId).OrderBy(t => t.SentUtc).ToListAsync();
         var audit = await db.AuditEntries.AsNoTracking().Where(e => e.ActorId == userId).OrderBy(e => e.Utc).ToListAsync();
         return new
         {
@@ -179,6 +180,14 @@ public static class PersonalData
                 p.CreatedUtc,
                 p.LinkedUtc,
                 p.ProblemUrl,
+            }),
+            followUpsSentAsTasks = sentTasks.Select(t => new
+            {
+                followUp = t.FollowUp.Uid,
+                app = t.AppName,
+                t.Title,
+                t.TaskUrl,
+                t.SentUtc,
             }),
             audit = audit.Select(e => new { e.Utc, e.Action, e.Target }),
         };

@@ -51,10 +51,11 @@ error messages, and denial of service through a single request.
   name resolves to them at delivery time; redirects are not followed; 10-second timeout. Secrets are 256-bit random
   values shown once and stored encrypted with ASP.NET Core Data Protection. Payloads contain no names, email
   addresses or notes.
-- **Calls to other suite apps:** with single sign-on and `SUITE_URL` (the suite bar) or `SUITE_EQUIPMENT_URL`, the
-  session's access and refresh tokens stay in the server's memory, never in the browser or the logs, and are
-  discarded at sign-out. The dashboard's and Equipment Checkout's answers are checked before use, their texts are
-  shown escaped and only their `http` and `https` links are kept.
+- **Calls to other suite apps:** with single sign-on and `SUITE_URL` (the suite bar), `SUITE_EQUIPMENT_URL` or
+  `SUITE_TASK_URLS`, the session's access and refresh tokens stay in the server's memory, never in the browser or the
+  logs, and are discarded at sign-out. The answers of the dashboard, Equipment Checkout, Business Checklists and
+  Employee Onboarding are checked before use, their texts are shown escaped and only their `http` and `https` links
+  are kept.
 - **Browser protections:** antiforgery tokens on forms, a strict Content Security Policy without inline scripts or
   styles, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
   `Cache-Control: no-store` for signed-in pages, reports and the API.
