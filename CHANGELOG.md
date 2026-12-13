@@ -6,6 +6,32 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+Notifications and messages of the JSP-IT Business Suite dashboard (integration contract 1).
+
+### Added
+
+- `GET /api/suite/notifications` for the dashboard's bell and notification panel: handovers to acknowledge,
+  amendments to acknowledge, follow-ups given to the person by someone else, and the person's open follow-ups that
+  are due soon (from the day before the due day) or late (from the day after it). Stable ids, times that change only
+  when something needs attention again, labels and titles in Finnish and English, only teams the person sees and
+  nothing the person did themselves. `since` (RFC 3339) defaults to 30 days back; an invalid value gives 400.
+- The suite bar, with single sign-on and `SUITE_URL`: a bell next to the link back to the dashboard with the number
+  of unread notifications (in words for screen readers, announced politely when it grows) that opens the dashboard's
+  notification panel, and the administrators' messages as notices under the top bar with *Read more* and *Dismiss*.
+  It is loaded from the server after the page has appeared, with a 3-second limit, kept for a minute per session
+  and refreshed every five minutes while the page is visible. On any failure there is no bell and no notice.
+- `SUITE_INTERNAL_URL`, the dashboard's internal address for the suite bar's calls (`SUITE_URL` without it).
+- `GET /suite-bar` and `POST /suite-bar/messages/{id}/dismiss` (session cookie, antiforgery token) for other clients
+  of the suite bar.
+
+### Changed
+
+- The access and refresh tokens of a single sign-on session are kept in the server's memory also when `SUITE_URL` is
+  set (before, only with `SUITE_EQUIPMENT_URL`), for the suite bar's calls with the person's own token.
+- The page's main content can take the focus, so dismissing a notice moves the focus there.
+
 ## [0.2.0] - 2026-12-12
 
 Equipment problems of a handover go to Equipment Checkout, an app of JSP-IT Business Suite.
@@ -99,7 +125,9 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JSP-IT/handover-log/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/JSP-IT/handover-log/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/JSP-IT/handover-log/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/JSP-IT/handover-log/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/JSP-IT/handover-log/releases/tag/v0.1.0
