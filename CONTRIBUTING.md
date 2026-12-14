@@ -57,6 +57,9 @@ docker run -d --name hl-fi -p 3313:8080 -e Seed__SampleData=true -e App__Default
 node scripts/screenshots.mjs http://localhost:3312 http://localhost:3313
 ```
 
+The English screenshots go to `docs/screenshots/` and the same views in Finnish to `docs/screenshots/fi/` with the
+same file names. The sample data follows the time of day, so start both containers at the same time.
+
 ## Guidelines
 
 - **Workflow rules belong in `HandoverService`** and the permissions in `Actor.cs`, never only in the user

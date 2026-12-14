@@ -3,7 +3,10 @@
 //   npm install --no-save playwright-core axe-core
 //   node scripts/screenshots.mjs <English base URL> [Finnish base URL] [--modules <folder with node_modules>]...
 // The sample data is written in the default language of the instance, so the English and Finnish screenshots come
-// from separate instances (App__DefaultLanguage=en and fi). Uses the locally installed Microsoft Edge (set
+// from separate instances (App__DefaultLanguage=en and fi). The English set goes to docs/screenshots/. With a Finnish
+// base URL, the README's Finnish images are taken too, and the whole set again in Finnish into docs/screenshots/fi/
+// (same file names). Start both instances at the same time: the sample data follows the time of day. Uses the
+// locally installed Microsoft Edge (set
 // BROWSER_CHANNEL=chrome for Google Chrome). --modules looks for playwright-core and axe-core in other folders too.
 import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -96,67 +99,87 @@ async function allFollowUps(s, name, height = 950) {
   else await axe(s, name);
 }
 
-// English, light. The inbox of a warehouse employee, who has a handover to acknowledge and follow-ups.
-const oliver = await session(enBase, 'oliver@example.com');
-await open(oliver, '/', 1000);
-await save(oliver, 'home.png');
-await open(oliver, '/handovers/new', 1300);
-await save(oliver, 'handover-new.png');
+// The texts the script searches for, per language; the sample data is the same, only in the instance's language.
+const languages = {
+  en: { locale: 'en-GB', dir: '', amended: 'information', history: 'pallet', template: 'Shift handover' },
+  fi: { locale: 'fi-FI', dir: 'fi/', amended: 'tieto', history: 'lava', template: 'Vuoronvaihto' },
+};
 
-const supervisor = await session(enBase, 'supervisor@example.com');
-const waiting = await openFirst(supervisor, 'status=submitted', 1150);
-await save(supervisor, 'handover-acknowledge.png');
-await openFirst(supervisor, 'q=information', 1300);
-await save(supervisor, 'handover-amended.png');
-await open(supervisor, '/history?q=pallet', 1000);
-await save(supervisor, 'history.png');
-await allFollowUps(supervisor, 'follow-ups.png');
+// The README set in one language: English into docs/screenshots/, Finnish into docs/screenshots/fi/ with the same
+// file names. The accessibility checks of pages without a screenshot run in English only.
+async function capture(base, lang) {
+  const { locale, dir, ...t } = languages[lang];
+  const en = lang === 'en';
+  await mkdir(`${out}${dir}`, { recursive: true });
 
-const admin = await session(enBase, 'admin@example.com');
-await open(admin, '/admin/templates');
-const template = await admin.page.locator('a[href^="/admin/templates/"]:not([href$="/new"])').first().getAttribute('href');
-await open(admin, template, 1100);
-await save(admin, 'admin-template.png');
-await open(admin, '/admin/audit', 950);
-await save(admin, 'admin-audit.png');
-await open(admin, '/admin/integrations', 950);
-await save(admin, 'admin-integrations.png');
+  // Light. The inbox of a warehouse employee, who has a handover to acknowledge and follow-ups.
+  const oliver = await session(base, 'oliver@example.com', { locale });
+  await open(oliver, '/', 1000);
+  await save(oliver, `${dir}home.png`);
+  await open(oliver, '/handovers/new', 1300);
+  await save(oliver, `${dir}handover-new.png`);
 
-// English, dark.
-const darkOliver = await session(enBase, 'oliver@example.com', { colorScheme: 'dark' });
-await open(darkOliver, '/', 1000);
-await save(darkOliver, 'home-dark.png');
-await open(darkOliver, '/handovers/new');
-await axe(darkOliver, 'new handover (dark)');
-const dark = await session(enBase, 'supervisor@example.com', { colorScheme: 'dark' });
-await open(dark, waiting, 1150);
-await save(dark, 'handover-dark.png');
-await openFirst(dark, 'q=information');
-await axe(dark, 'amended handover (dark)');
-await open(dark, '/history?q=pallet', 1000);
-await axe(dark, 'history (dark)');
-await allFollowUps(dark, 'follow-ups (dark)');
-const darkAdmin = await session(enBase, 'admin@example.com', { colorScheme: 'dark' });
-for (const path of ['/admin/users', '/admin/settings', '/admin/integrations', '/admin/audit', template]) {
-  await open(darkAdmin, path);
-  await axe(darkAdmin, `${path} (dark)`);
+  const supervisor = await session(base, 'supervisor@example.com', { locale });
+  const waiting = await openFirst(supervisor, 'status=submitted', 1150);
+  await save(supervisor, `${dir}handover-acknowledge.png`);
+  await openFirst(supervisor, `q=${t.amended}`, 1300);
+  await save(supervisor, `${dir}handover-amended.png`);
+  await open(supervisor, `/history?q=${t.history}`, 1000);
+  await save(supervisor, `${dir}history.png`);
+  await allFollowUps(supervisor, `${dir}follow-ups.png`);
+
+  const admin = await session(base, 'admin@example.com', { locale });
+  await open(admin, '/admin/templates');
+  const template = await admin.page.locator('a[href^="/admin/templates/"]:not([href$="/new"])', { hasText: new RegExp(`^\\s*${t.template}\\s*$`) }).first().getAttribute('href');
+  await open(admin, template, 1100);
+  await save(admin, `${dir}admin-template.png`);
+  await open(admin, '/admin/audit', 950);
+  await save(admin, `${dir}admin-audit.png`);
+  await open(admin, '/admin/integrations', 950);
+  await save(admin, `${dir}admin-integrations.png`);
+
+  // Dark.
+  const darkOliver = await session(base, 'oliver@example.com', { locale, colorScheme: 'dark' });
+  await open(darkOliver, '/', 1000);
+  await save(darkOliver, `${dir}home-dark.png`);
+  if (en) {
+    await open(darkOliver, '/handovers/new');
+    await axe(darkOliver, 'new handover (dark)');
+  }
+  const dark = await session(base, 'supervisor@example.com', { locale, colorScheme: 'dark' });
+  await open(dark, waiting, 1150);
+  await save(dark, `${dir}handover-dark.png`);
+  if (en) {
+    await openFirst(dark, `q=${t.amended}`);
+    await axe(dark, 'amended handover (dark)');
+    await open(dark, `/history?q=${t.history}`, 1000);
+    await axe(dark, 'history (dark)');
+    await allFollowUps(dark, 'follow-ups (dark)');
+    const darkAdmin = await session(base, 'admin@example.com', { colorScheme: 'dark' });
+    for (const path of ['/admin/users', '/admin/settings', '/admin/integrations', '/admin/audit', template]) {
+      await open(darkAdmin, path);
+      await axe(darkAdmin, `${path} (dark)`);
+    }
+
+    // The sign-in page in both themes.
+    for (const colorScheme of ['light', 'dark']) {
+      const context = await (await browserFor('en-GB')).newContext({ ...desktop, colorScheme, bypassCSP: true });
+      const page = await context.newPage();
+      await page.goto(`${base}/login`);
+      await axe({ page, tag: `[${base} anonymous ${colorScheme}]` }, 'login');
+      await context.close();
+    }
+  }
+
+  // Phone.
+  const mobile = await session(base, 'supervisor@example.com', { device: phone, locale });
+  await open(mobile, waiting);
+  await save(mobile, `${dir}mobile-handover.png`);
 }
 
-// The sign-in page in both themes.
-for (const colorScheme of ['light', 'dark']) {
-  const context = await (await browserFor('en-GB')).newContext({ ...desktop, colorScheme, bypassCSP: true });
-  const page = await context.newPage();
-  await page.goto(`${enBase}/login`);
-  await axe({ page, tag: `[${enBase} anonymous ${colorScheme}]` }, 'login');
-  await context.close();
-}
+await capture(enBase, 'en');
 
-// Phone.
-const mobile = await session(enBase, 'supervisor@example.com', { device: phone });
-await open(mobile, waiting);
-await save(mobile, 'mobile-handover.png');
-
-// Finnish.
+// Finnish: the README's Finnish images, then the whole set in Finnish.
 if (fiBase) {
   const fiOliver = await session(fiBase, 'oliver@example.com', { locale: 'fi-FI' });
   await open(fiOliver, '/', 1000);
@@ -166,6 +189,7 @@ if (fiBase) {
   await save(fi, 'handover-fi.png');
   const fiDark = await session(fiBase, 'supervisor@example.com', { locale: 'fi-FI', colorScheme: 'dark' });
   await allFollowUps(fiDark, 'follow-ups-fi-dark.png');
+  await capture(fiBase, 'fi');
 }
 
 for (const b of Object.values(browsers)) await b.close();
