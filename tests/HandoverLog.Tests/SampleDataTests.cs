@@ -51,6 +51,62 @@ public sealed class SampleDataTests
         var search = await app.Handovers.HistoryAsync(Actor.For(await check.Users.SingleAsync(u => u.Role == UserRole.Supervisor)),
             new HistoryQuery { Text = language == "fi" ? "kylmähuoneen" : "cold room" });
         Assert.NotEmpty(search.Items);
+
+        // The same shift of a team is about something else on consecutive days.
+        foreach (var shift in handovers.Where(h => h.Status != HandoverStatus.Draft).GroupBy(h => (h.TeamId, h.ShiftLabel)))
+        {
+            var titles = shift.OrderBy(h => h.ShiftStartUtc).Select(h => h.Title).ToList();
+            for (var i = 1; i < titles.Count; i++)
+            {
+                Assert.NotEqual(titles[i - 1], titles[i]);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(HoursOfTheDay))]
+    public async Task Nobody_has_the_same_sample_follow_up_open_twice(DateTimeOffset now)
+    {
+        foreach (var language in new[] { "en", "fi" })
+        {
+            await using var app = await TestApp.CreateAsync();
+            app.Time.Now = now;
+            await using (var db = await app.Db.CreateDbContextAsync())
+            {
+                await SampleData.SeedAsync(db, app.Time, language);
+            }
+
+            await using var check = await app.Db.CreateDbContextAsync();
+            var open = await check.FollowUps.Where(f => f.Status == FollowUpStatus.Open)
+                .Select(f => new { f.AssigneeId, f.Title }).ToListAsync();
+            Assert.NotEmpty(open);
+            var duplicates = open.GroupBy(f => (f.AssigneeId, f.Title)).Where(g => g.Count() > 1).Select(g => g.Key.Title).ToList();
+            Assert.True(duplicates.Count == 0,
+                $"Open twice for one person at {now.ToString("u", CultureInfo.InvariantCulture)} ({language}): {string.Join(", ", duplicates)}");
+            Assert.All(await check.FollowUps.Where(f => f.Status == FollowUpStatus.Done).ToListAsync(),
+                f => Assert.True(f.CompletedUtc > f.CreatedUtc && f.CompletedUtc <= now.UtcDateTime));
+        }
+    }
+
+    [Fact]
+    public async Task The_Finnish_and_English_sample_data_differ_only_in_the_language()
+    {
+        async Task<List<string>> Shape(string language)
+        {
+            await using var app = await TestApp.CreateAsync();
+            await using (var db = await app.Db.CreateDbContextAsync())
+            {
+                await SampleData.SeedAsync(db, app.Time, language);
+            }
+            await using var check = await app.Db.CreateDbContextAsync();
+            var handovers = await check.Handovers.Include(h => h.Author).Include(h => h.AcknowledgedBy).Include(h => h.Amendments)
+                .Include(h => h.FollowUps).ThenInclude(f => f.Assignee).ToListAsync();
+            return [.. handovers.OrderBy(h => h.ShiftStartUtc).ThenBy(h => h.Author!.Email).Select(h => string.Join(" ",
+                h.ShiftStartUtc.ToString("u", CultureInfo.InvariantCulture), h.Author!.Email, h.Status, h.Priority, h.AcknowledgedBy?.Email,
+                h.Amendments.Count, string.Join(",", h.FollowUps.OrderBy(f => f.SortOrder).Select(f => $"{f.Assignee?.Email}:{f.Status}:{f.DueDate}"))))];
+        }
+
+        Assert.Equal(await Shape("en"), await Shape("fi"));
     }
 
     /// <summary>
