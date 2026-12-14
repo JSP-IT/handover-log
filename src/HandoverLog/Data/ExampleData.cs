@@ -125,7 +125,7 @@ internal static class ExampleData
 
         Content[] receptionContent =
         [
-            new(T("Aamuvuoro: rauhallinen päivä", "Day shift: a quiet day"),
+            new(T("Päivävuoro: rauhallinen päivä", "Day shift: a quiet day"),
                 T("Asiakkaita normaalisti. Kokoushuoneen varaukset tarkistettu huomiselle.", "Normal number of visitors. Meeting room bookings checked for tomorrow."),
                 [T("Kaikki kunnossa, ei poikkeamia.", "All in order, nothing unusual."), T("Toimittaja soittaa huomenna tilauksesta.", "A supplier will call tomorrow about an order.")],
                 [(T("Postit lajiteltu", "Mail sorted"), true), (T("Vierailijakortit palautettu", "Visitor badges returned"), true)],
@@ -135,30 +135,76 @@ internal static class ExampleData
                 [T("Ovi jumittaa, käytä sivuovea iltaisin.", "The door sticks; use the side door in the evenings."), T("Ei muita avoimia asioita.", "No other open matters.")],
                 [(T("Iltakierros tehty", "Evening round done"), true), (T("Hälytys kytketty", "Alarm armed"), true)],
                 [(T("Varmista oven korjaus kiinteistöhuollolta", "Confirm the door repair with facilities"), Priority.High, 1)], Priority.High, Shift: 1, Area: 0),
-            new(T("Aamuvuoro: asiakastilaisuus", "Day shift: customer event"),
+            new(T("Päivävuoro: asiakastilaisuus", "Day shift: customer event"),
                 T("Asiakastilaisuus klo 13, kahvitus tilattu. Kaksi vierailijaa odottaa kulkukorttia.", "Customer event at 13:00, coffee ordered. Two visitors are waiting for access cards."),
                 [T("Tilaisuus sujui hyvin.", "The event went well."), T("Kulkukortit tilattu, saapuvat huomenna.", "Access cards ordered, arriving tomorrow.")],
                 [(T("Tilaisuuden ilmoittautumiset tarkistettu", "Event registrations checked"), true), (T("Kulkukorttien luovutus", "Hand over access cards"), false)],
                 [(T("Luovuta kulkukortit vierailijoille", "Give the access cards to the visitors"), Priority.Normal, 1)], Area: 0),
+            new(T("Päivävuoro: uusi työntekijä aloitti", "Day shift: a new employee started"),
+                T("Taloushallinnon uusi työntekijä aloitti. Kulkukortti ja avaimet luovutettu.", "A new employee started in accounting. Access card and keys handed over."),
+                [T("Perehdytyskansio annettu.", "Induction folder given."), T("Puhelinluettelo päivittämättä.", "The phone list is not updated yet.")],
+                [(T("Kulkukortti luovutettu", "Access card handed over"), true), (T("Avaimet kuitattu", "Keys signed for"), true)],
+                [(T("Lisää uusi työntekijä puhelinluetteloon", "Add the new employee to the phone list"), Priority.Normal, 2)], Area: 1),
+            new(T("Iltavuoro: kuriiripaketti taloushallinnolle", "Evening shift: courier package for accounting"),
+                T("Kuriiri toi paketin taloushallinnolle. Paketti on lukitussa kaapissa.", "A courier brought a package for accounting. It is in the locked cabinet."),
+                [T("Paketti kuitattu vastaanotetuksi.", "The package was signed for."), T("Ei muita avoimia asioita.", "No other open matters.")],
+                [(T("Iltakierros tehty", "Evening round done"), true), (T("Hälytys kytketty", "Alarm armed"), true)],
+                [(T("Toimita paketti taloushallintoon", "Take the package to accounting"), Priority.Normal, 1)], Shift: 1, Area: 0),
+            new(T("Iltavuoro: pitkä puhelinjono", "Evening shift: long phone queue"),
+                T("Paljon soittoja uusista aukioloajoista klo 16–18.", "Many calls about the new opening hours between 16:00 and 18:00."),
+                [T("Puhelintervehdyksessä vanhat aukioloajat.", "The phone greeting still gives the old opening hours."), T("Ei muita avoimia asioita.", "No other open matters.")],
+                [(T("Iltakierros tehty", "Evening round done"), true), (T("Hälytys kytketty", "Alarm armed"), true)],
+                [(T("Päivitä aukioloajat puhelintervehdykseen", "Update the opening hours in the phone greeting"), Priority.Normal, 2)], Shift: 1, Area: 1),
         ];
         // Every warehouse shift leaves a follow-up for the next in turn, so that each of the three has one open at any hour.
+        // Each shift has three kinds of content for the days to take turns, so the open follow-ups are different matters.
         Content[] warehouseContent =
         [
             new(T("Aamuvuoro: kaksi toimitusta saapui", "Morning shift: two deliveries arrived"),
                 T("Kaksi kuormaa purettu, yksi lava vaurioitunut ja kuvattu.", "Two loads unloaded; one damaged pallet photographed."),
-                [T("Vaurioitunut lava erillään laiturilla 2.", "The damaged pallet is set aside at dock 2."), T("Kaikki tarkistukset tehty.", "All checks done."), T("Iltapäivän nouto klo 15.", "Afternoon pickup at 15:00.")],
+                [T("Vaurioitunut lava erillään laiturilla 2. Kaikki tarkistukset tehty.", "The damaged pallet is set aside at dock 2. All checks done."), T("Iltapäivän nouto klo 15.", "Afternoon pickup at 15:00.")],
                 [(T("Saapuneet kirjattu järjestelmään", "Arrivals recorded in the system"), true), (T("Reklamaatio toimittajalle", "Claim to the supplier"), false)],
                 [(T("Tee reklamaatio vaurioituneesta lavasta", "File a claim for the damaged pallet"), Priority.High, 1)], Priority.High, Shift: 0, Area: 0),
             new(T("Iltavuoro: lähetykset ajallaan", "Evening shift: dispatch on time"),
                 T("Kaikki illan lähetykset lähtivät. Trukin akku latauksessa.", "All evening shipments left. The forklift battery is charging."),
-                [T("Ei poikkeamia.", "Nothing unusual."), T("Lämpötilat normaalit.", "Temperatures normal."), T("Huomisen keräilylistat tulostettu.", "Tomorrow's picking lists printed.")],
+                [T("Ei poikkeamia. Lämpötilat normaalit.", "Nothing unusual. Temperatures normal."), T("Huomisen keräilylistat tulostettu.", "Tomorrow's picking lists printed.")],
                 [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Laiturit siivottu", "Docks cleaned"), true)],
                 [(T("Tarkista trukin akun lataus aamuvuorossa", "Check the forklift battery charge on the morning shift"), Priority.Normal, 1)], Shift: 1, Area: 2),
             new(T("Yövuoro: kylmähuoneen hälytys", "Night shift: cold room alarm"),
                 T("Kylmähuoneen lämpötilahälytys klo 02.40, ovi ollut raollaan. Lämpötila palautui 20 minuutissa.", "Cold room temperature alarm at 02:40; the door had been ajar. The temperature recovered in 20 minutes."),
-                [T("Tuotteet tarkistettu, ei hävikkiä.", "Products checked, no losses."), T("Hälytys kuitattu, oven tiiviste tarkistettava.", "Alarm reviewed; the door seal needs checking."), T("Aamun toimitus odottaa laiturilla 1.", "The morning delivery is waiting at dock 1.")],
+                [T("Tuotteet tarkistettu, ei hävikkiä. Hälytys kuitattu, oven tiiviste tarkistettava.", "Products checked, no losses. Alarm reviewed; the door seal needs checking."), T("Aamun ensimmäinen lähetys valmiina laiturilla 1.", "The first shipment of the morning is ready at dock 1.")],
                 [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Oven tiiviste tarkistettu", "Door seal checked"), false)],
                 [(T("Tilaa kylmähuoneen oven tiivisteen tarkistus", "Order a check of the cold room door seal"), Priority.Urgent, 0)], Priority.Urgent, Shift: 2, Area: 1),
+            new(T("Aamuvuoro: inventaario vastaanotossa", "Morning shift: stock count at goods-in"),
+                T("Hylly B inventoitu. Kolmen tuotteen saldo ei täsmää.", "Shelf B counted. The stock of three products does not match."),
+                [T("Erot merkitty inventaariolistaan.", "The differences are marked on the count sheet."), T("Kaksi tilausta valmiina iltapäivän noutoon.", "Two orders are ready for the afternoon pickup.")],
+                [(T("Hylly B laskettu", "Shelf B counted"), true), (T("Saldoerot selvitetty", "Stock differences resolved"), false)],
+                [(T("Selvitä hyllyn B saldoerot", "Resolve the stock differences on shelf B"), Priority.Normal, 2)], Shift: 0, Area: 0),
+            new(T("Aamuvuoro: toimitus myöhässä", "Morning shift: delivery running late"),
+                T("Toimittajan auto tuli kaksi tuntia myöhässä. Purku siirtyi iltapäivään.", "The supplier's truck came two hours late. Unloading moved to the afternoon."),
+                [T("Purku kesken laiturilla 1.", "Unloading is still in progress at dock 1."), T("Lähtevät toimitukset eivät viivästyneet.", "No outgoing deliveries were delayed.")],
+                [(T("Saapuneet kirjattu järjestelmään", "Arrivals recorded in the system"), true), (T("Purku valmis", "Unloading finished"), false)],
+                [(T("Pyydä toimittajalta uusi toimitusaikataulu", "Ask the supplier for a new delivery schedule"), Priority.Normal, 1)], Shift: 0, Area: 0),
+            new(T("Iltavuoro: yksi lähetys odottaa", "Evening shift: one shipment on hold"),
+                T("Asiakkaan osoite oli puutteellinen, joten yksi lähetys jäi lähettämöön.", "A customer's address was incomplete, so one shipment stayed at dispatch."),
+                [T("Lähetys hyllyssä L3 merkittynä.", "The shipment is marked on shelf L3."), T("Muut lähetykset lähtivät ajallaan.", "The other shipments left on time.")],
+                [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Odottava lähetys merkitty", "Held shipment marked"), true)],
+                [(T("Varmista toimitusosoite asiakkaalta", "Confirm the delivery address with the customer"), Priority.High, 1)], Priority.High, Shift: 1, Area: 2),
+            new(T("Iltavuoro: pakkausmateriaali vähissä", "Evening shift: packing material running low"),
+                T("Kaikki lähetykset lähtivät. Kiristekalvo ja osoitetarrat ovat loppumassa.", "All shipments left. Stretch film and address labels are running out."),
+                [T("Kalvoa riittää noin kahdeksi päiväksi.", "The film will last about two days."), T("Huomisen lähetykset pakattu.", "Tomorrow's shipments are packed.")],
+                [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Laiturit siivottu", "Docks cleaned"), true)],
+                [(T("Tilaa kiristekalvoa ja osoitetarroja", "Order stretch film and address labels"), Priority.Normal, 2)], Shift: 1, Area: 2),
+            new(T("Yövuoro: pakastehyllyt järjestetty", "Night shift: freezer shelves reorganised"),
+                T("Pakastehyllyt järjestetty päiväysten mukaan. Kaksi vanhentunutta erää erotettu.", "Freezer shelves sorted by date. Two expired batches set aside."),
+                [T("Vanhentuneet erät merkitty ja erillään. Ei hälytyksiä.", "The expired batches are marked and kept apart. No alarms."), T("Ei lähteviä toimituksia yön aikana.", "No outgoing deliveries during the night.")],
+                [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Vanhentuneet erät erotettu", "Expired batches set aside"), true)],
+                [(T("Palauta vanhentuneet erät toimittajalle", "Return the expired batches to the supplier"), Priority.Normal, 1)], Shift: 2, Area: 1),
+            new(T("Yövuoro: rauhallinen yö", "Night shift: a quiet night"),
+                T("Ei hälytyksiä. Lämpötilat pysyivät tasaisina koko yön.", "No alarms. Temperatures stayed steady all night."),
+                [T("Kylmävaraston lämpömittari näyttää heikkoa paristoa.", "The cold storage thermometer shows a low battery."), T("Aamun keräilyt valmiina.", "The morning picks are ready.")],
+                [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Mittarin paristo vaihdettu", "Thermometer battery replaced"), false)],
+                [(T("Vaihda kylmävaraston lämpömittarin paristo", "Replace the cold storage thermometer battery"), Priority.Normal, 1)], Shift: 2, Area: 1),
         ];
         Content[] facilitiesContent =
         [
@@ -174,7 +220,7 @@ internal static class ExampleData
                 []),
         ];
 
-        var receptionShifts = new[] { new Shift("Aamu", "Day", 7 * 60, 8), new Shift("Ilta", "Evening", 15 * 60, 8) };
+        var receptionShifts = new[] { new Shift("Päivä", "Day", 7 * 60, 8), new Shift("Ilta", "Evening", 15 * 60, 8) };
         var warehouseShifts = new[] { new Shift("Aamu", "Morning", 6 * 60, 8), new Shift("Ilta", "Evening", 14 * 60, 8), new Shift("Yö", "Night", 22 * 60, 8) };
         var facilitiesShifts = new[] { new Shift("Päivä", "Day", 7 * 60, 8) };
 
@@ -301,6 +347,26 @@ internal static class ExampleData
         Plan(warehouse, warehouseShifts, warehouseContent, warehouseTemplate, [Olli, Sofia, Leo], 1, receive: false);
         Plan(facilities, facilitiesShifts, facilitiesContent, standard, [Timo], 2, receive: false);
 
+        // Nobody has the same matter open twice: when a later handover gives a person a follow-up that they already have
+        // open, they did the earlier one before that shift began.
+        var open = new Dictionary<(User Assignee, string Title), FollowUp>();
+        foreach (var handover in handovers.Select(h => h.Handover).OrderBy(h => h.ShiftEndUtc))
+        {
+            foreach (var followUp in handover.FollowUps.Where(f => f.Status == FollowUpStatus.Open && f.Assignee is not null))
+            {
+                var key = (followUp.Assignee!, followUp.Title);
+                if (open.TryGetValue(key, out var earlier))
+                {
+                    earlier.Status = FollowUpStatus.Done;
+                    earlier.CompletedBy = earlier.Assignee;
+                    earlier.CompletedUtc = handover.ShiftStartUtc;
+                    earlier.UpdatedUtc = handover.ShiftStartUtc;
+                    earlier.CompletionNote = T("Hoidettu.", "Done.");
+                }
+                open[key] = followUp;
+            }
+        }
+
         // A draft of the shift in progress.
         var current = warehouseShifts.Select(s => clock.ToUtc(clock.Today, s.StartMinute, GapHandling.ShiftForward)!.Value)
             .Where(start => start <= now && start.AddHours(8) > now).Cast<DateTime?>().FirstOrDefault()
@@ -355,16 +421,22 @@ internal static class ExampleData
 
         // One documented amendment that was acknowledged, and one that waits.
         var acknowledged = handovers.Where(h => h.Acknowledger is not null).Select(h => h.Handover).ToList();
+        var waiting = acknowledged.Count > 3 ? acknowledged[acknowledged.Count - 4] : null;
+        // The pallet count is corrected in the latest acknowledged handover about the damaged pallet.
+        var pallet = acknowledged.LastOrDefault(h => h != waiting && h.Title == warehouseContent[0].Title);
         var amendments = new[]
         {
-            (Index: 1, Reason: T("Lavan määrä korjattu", "Pallet count corrected"),
+            (Handover: pallet, Reason: T("Lavan määrä korjattu", "Pallet count corrected"),
                 Text: T("Vaurioituneita lavoja oli kaksi, ei yksi. Molemmat kuvattu.", "There were two damaged pallets, not one. Both photographed."), Acknowledge: true),
-            (Index: 3, Reason: T("Puuttuva tieto", "Missing information"),
+            (Handover: waiting, Reason: T("Puuttuva tieto", "Missing information"),
                 Text: T("Huoltoyhtiön yhteyshenkilö on vaihtunut, uusi numero ilmoitustaululla.", "The service company's contact person has changed; the new number is on the notice board."), Acknowledge: false),
         };
-        foreach (var a in amendments.Where(a => a.Index < acknowledged.Count))
+        foreach (var a in amendments)
         {
-            var handover = acknowledged[acknowledged.Count - 1 - a.Index];
+            if (a.Handover is not { } handover)
+            {
+                continue;
+            }
             var amendment = new Amendment
             {
                 Handover = handover,

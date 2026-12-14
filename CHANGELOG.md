@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- The sample data and the suite's demo data no longer repeat the same handover every day. Each reception and
+  warehouse shift takes turns between three kinds of handover, so the latest handovers are about different matters
+  and nobody has the same follow-up open twice (before, `oliver@example.com` had "File a claim for the damaged
+  pallet" open for two days in a row). A follow-up that a person already has open is marked done when the next one
+  comes. The amendment "Pallet count corrected" is on a handover about the damaged pallet, not on a facilities
+  handover. The README screenshots are retaken in English and Finnish.
+- The reception's 07:00–15:00 shift of the Finnish sample data is a day shift ("Päivä", "Päivävuoro: ...") like in
+  English, not a morning shift ("Aamu", "Aamuvuoro: ...").
+- The "Outgoing deliveries" section of the sample warehouse handovers is about outgoing deliveries (before, for
+  example, "Temperatures normal." or "Alarm reviewed; the door seal needs checking.").
+
 ## [0.4.1] - 2026-12-13
 
 ### Fixed
