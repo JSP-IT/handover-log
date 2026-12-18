@@ -18,6 +18,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "dotnet-ef"
         update-types: ["version-update:semver-major"]
+      # 6.2.4 is the last MIT-licensed release; 6.5.0 and later are AGPL-3.0-only (see Directory.Packages.props).
+      - dependency-name: "PDFsharp*"
+        versions: [">= 6.5.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
