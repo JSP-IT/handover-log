@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Updated MailKit (and MimeKit) to 5.1.1. No visible changes.
+
 ## [0.4.3] - 2026-12-18
 
 ### Changed
