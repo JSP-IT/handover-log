@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-25
+
 ### Security
 
 - A sign-in link whose return address had a tab after the first slash could send the person to another site after signing in, because browsers leave the tab out. Return addresses with control characters now lead to the start page.
@@ -187,7 +189,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/JSP-IT/handover-log/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/JSP-IT/handover-log/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/JSP-IT/handover-log/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/JSP-IT/handover-log/compare/v0.4.0...v0.4.1

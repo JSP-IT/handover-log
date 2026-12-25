@@ -20,7 +20,7 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 
 ![Inbox: a handover waiting for acknowledgement, the person's follow-ups and the team's latest shifts](docs/screenshots/home.png)
 
-> **Status: v0.4.3** (library updates). The complete handover workflow, templates, follow-ups, amendments, history,
+> **Status: v0.4.4** (security fix). The complete handover workflow, templates, follow-ups, amendments, history,
 > reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints (with equipment problems to
 > Equipment Checkout and follow-ups as tasks in other suite apps), and a versioned integration API
 > with webhooks, following version 1.0.0 of the JSP-IT interoperability standard (see
@@ -125,7 +125,7 @@ the `data` volume. The container runs as a non-root user in a minimal ("chiseled
 health check.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/handover-log:<version>` (for example `0.4.3`, or `0.4` for the latest 0.4 release).
+`ghcr.io/jsp-it/handover-log:<version>` (for example `0.4.4`, or `0.4` for the latest 0.4 release).
 
 To use PostgreSQL instead of SQLite:
 
