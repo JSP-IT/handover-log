@@ -1,0 +1,21 @@
+# Secret scanning configuration (gitleaks), used by .github/workflows/security.yml.
+# The default rules, with exceptions only for exact made-up values in the named files.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Webhook test keys: counting bytes"
+condition = "AND"
+paths = ['''^tests/HandoverLog\.Tests/WebhookTests\.cs$''']
+regexes = [
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=$''',
+  '''^ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=$''',
+]
+
+[[allowlists]]
+description = "An unsigned, empty token that the API must refuse"
+condition = "AND"
+paths = ['''^tests/HandoverLog\.Tests/ApiTests\.cs$''']
+regexes = [
+  '''^eyJhbGciOiJub25lIn0\.e30\.?$''',
+]
