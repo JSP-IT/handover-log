@@ -234,6 +234,21 @@ public sealed class AccountService(IDbContextFactory<HandoverDbContext> dbFactor
     public async Task<SsoLinkResult> LinkSingleSignOnAsync(string subject, string email, bool emailVerified, string? name, UserRole role,
         string locale, bool signIn, CancellationToken ct = default)
     {
+        try
+        {
+            return await LinkOnceAsync(subject, email, emailVerified, name, role, locale, signIn, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // The dashboard asks for several things at once, so a new person's first requests may all try to add the
+            // user. The others find the user that the first one added.
+            return await LinkOnceAsync(subject, email, emailVerified, name, role, locale, signIn, ct);
+        }
+    }
+
+    private async Task<SsoLinkResult> LinkOnceAsync(string subject, string email, bool emailVerified, string? name, UserRole role,
+        string locale, bool signIn, CancellationToken ct)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
         email = NormalizeEmail(email);
         ArgumentException.ThrowIfNullOrEmpty(email);

@@ -227,6 +227,20 @@ public sealed class SsoLinkingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_new_persons_first_requests_at_the_same_time_add_one_user()
+    {
+        // The dashboard asks for several things at once.
+        for (var i = 0; i < 5; i++)
+        {
+            var (subject, email) = ($"same{i}", $"same{i}@example.com");
+            var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+                app.Accounts.LinkSingleSignOnAsync(subject, email, emailVerified: true, "Same", UserRole.Employee, "en", signIn: false))));
+            Assert.All(results, r => Assert.Equal(SsoLinkOutcome.Success, r.Outcome));
+            Assert.Single(results.Select(r => r.User!.Id).Distinct());
+        }
+    }
+
+    [Fact]
     public async Task The_provider_may_demote_the_last_administrator_but_not_reactivate_a_user()
     {
         var admin = (await app.Accounts.LinkSingleSignOnAsync("admin", "admin@example.com", true, "Admin", UserRole.Admin, "en", signIn: true)).User!;
