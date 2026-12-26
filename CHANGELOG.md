@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-26
+
 ### Changed
 
 - The example data that JSP-IT Business Suite adds is now that of the example company the suite's apps share: the
@@ -194,7 +196,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/JSP-IT/handover-log/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/JSP-IT/handover-log/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/JSP-IT/handover-log/compare/v0.4.1...v0.4.2
