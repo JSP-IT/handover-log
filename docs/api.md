@@ -217,7 +217,7 @@ only a person's access token (not API keys), and answer `404` when single sign-o
 | `GET /api/suite/feed` | The person's day: follow-ups due, handovers submitted for them to acknowledge, their own handovers acknowledged, and amendments to handovers they acknowledged |
 | `GET /api/suite/agenda` | The person's open follow-ups by their due day, over a range of up to 92 days |
 | `GET /api/suite/notifications` | What waits for the person, for the dashboard's bell: handovers and amendments to acknowledge, follow-ups given to them, and their follow-ups due soon or late, from `since` (RFC 3339; 30 days back without it) |
-| `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it |
+| `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it. When it is present, `records` in the answer has the address of the example handover that the example data of Equipment Checkout refers to (`handover-evening`) |
 | `GET /api/suite/export` | All the organisation's data as one versioned JSON document (administrators) |
 | `GET`, `POST /api/suite/import` | Whether an import is possible; import an export into an empty installation (administrators) |
 

@@ -677,6 +677,23 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         var items = demo.GetProperty("items").GetInt32();
         Assert.Equal(items, (await (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, Token())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("demo").GetProperty("items").GetInt32());
 
+        // Equipment Checkout's example data links to the evening shift handover about the tablet.
+        foreach (var (language, title) in new[] { ("fi", "Iltavuoron vaihto"), ("en", "Evening shift handover") })
+        {
+            var posted = await (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path + "?tz=Europe/Helsinki", Token(), language: language)).Content.ReadFromJsonAsync<JsonElement>();
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<HandoverDbContext>>().CreateDbContextAsync();
+            var evening = await db.Handovers.SingleAsync(h => h.IsDemo && h.Title == title);
+            Assert.Equal(HandoverStatus.Acknowledged, evening.Status);
+            Assert.Contains("DEMO-TB-02", evening.Summary, StringComparison.Ordinal);
+            // The damage was reported at 21.40, right after the handover was submitted.
+            var submitted = TimeZoneInfo.ConvertTimeFromUtc(evening.SubmittedUtc!.Value, TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki"));
+            Assert.Equal(new TimeOnly(21, 35), TimeOnly.FromDateTime(submitted));
+            var records = posted.GetProperty("demo").GetProperty("records");
+            Assert.Equal($"{FakeOidcProvider.PublicUrl}/handovers/{evening.Id}", records.GetProperty("handover-evening").GetString());
+            var read = await (await SendAsync(app, HttpMethod.Get, SuiteDemo.Path, employee)).Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(records.GetRawText(), read.GetProperty("demo").GetProperty("records").GetRawText());
+        }
+
         // The administrator who pressed the button sees their own part of it on the dashboard.
         var summary = await (await SendAsync(app, HttpMethod.Get, SuiteSummary.Path, Token())).Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(summary.GetProperty("items")[0].GetProperty("value").GetInt32() >= 1);

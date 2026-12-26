@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using HandoverLog.Auth;
 using HandoverLog.Data;
 using HandoverLog.Domain;
@@ -7,8 +8,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Suite;
 
-/// <summary>Whether demo data is stored, and how many demo rows there are.</summary>
-public sealed record DemoState(bool Present, int Items);
+/// <summary>
+/// Whether demo data is stored, how many demo rows there are, and the public addresses of the example records that other
+/// apps' example data can point to. The addresses are left out when there are none.
+/// </summary>
+public sealed record DemoState(bool Present, int Items,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? Records = null);
 
 /// <summary>The answer of <c>GET</c>, <c>POST</c> and <c>DELETE /api/suite/demo</c> (integration contract 1).</summary>
 public sealed record DemoResponse(int Contract, string App, DemoState Demo);
@@ -36,7 +41,7 @@ public static class SuiteDemo
                 return error;
             }
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            return Answer(await DemoData.CountAsync(db, ct));
+            return await AnswerAsync(db, suite, await DemoData.CountAsync(db, ct), ct);
         }).AllowAnonymous();
 
         // POST /api/suite/demo?tz=Europe/Helsinki: the days are relative to today in the time zone (default: the organisation's).
@@ -56,7 +61,8 @@ public static class SuiteDemo
             // An earlier set goes first, so there is always exactly one.
             var items = await DemoData.ReplaceAsync(dbFactory, user.Id, clock, language, ct);
             changes.Publish(0);
-            return Answer(items);
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            return await AnswerAsync(db, suite, items, ct);
         }).AllowAnonymous();
 
         app.MapDelete(Path, async (HttpContext http, SuiteSettings suite, AccountService accounts, IDbContextFactory<HandoverDbContext> dbFactory,
@@ -70,7 +76,8 @@ public static class SuiteDemo
 
             var items = await DemoData.ClearAsync(dbFactory, ct);
             changes.Publish(0);
-            return Answer(items);
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            return await AnswerAsync(db, suite, items, ct);
         }).AllowAnonymous();
     }
 
@@ -87,5 +94,14 @@ public static class SuiteDemo
             : (user, language, error);
     }
 
-    private static IResult Answer(int items) => Results.Json(new DemoResponse(1, SuiteSummary.App, new DemoState(items > 0, items)));
+    /// <summary>The answer, with the address of the evening shift handover about the tablet when it is there and the app knows its own public address.</summary>
+    private static async Task<IResult> AnswerAsync(HandoverDbContext db, SuiteSettings suite, int items, CancellationToken ct)
+    {
+        Dictionary<string, string>? records = null;
+        if (items > 0 && suite.PublicUrl.Length > 0 && await ExampleData.EveningHandoverIdAsync(db, ct) is { } id)
+        {
+            records = new() { ["handover-evening"] = $"{suite.PublicUrl}/handovers/{id}" };
+        }
+        return Results.Json(new DemoResponse(1, SuiteSummary.App, new DemoState(items > 0, items, records)));
+    }
 }
