@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **Isolated mode**: with `ISOLATED_MODE=true` the app opens no outbound connections at all. It wins over the other
+  settings: single sign-on, the suite features, email and webhooks are off, and people sign in with the app's own passwords. The log names the settings that are
+  ignored, and administrators see a badge on every page and the reason in the settings. Webhook deliveries that already waited continue when the mode is turned off; the REST API and its keys keep working. If everybody has used single
+  sign-on, the setup page gives an administrator a password with a code from the server's log.
+
 ## [0.4.5] - 2026-12-26
 
 ### Changed

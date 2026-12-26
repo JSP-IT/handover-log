@@ -7,6 +7,7 @@
 @inject AccountService Accounts
 @inject NavigationManager Navigation
 @inject SuiteSettings Suite
+@inject SetupCode Code
 
 <PageTitle>@T["setup.title"] – @T["app.name"]</PageTitle>
 
@@ -16,11 +17,19 @@
             <img src="favicon.svg" alt="" />
             <div>
                 <h1>@T["setup.title"]</h1>
-                <p class="muted small">@T["setup.subtitle"]</p>
+                @if (state != SetupState.Code)
+                {
+                    <p class="muted small">@T["setup.subtitle"]</p>
+                }
             </div>
         </div>
         <LanguageSwitch Light="true" />
     </div>
+
+    @if (state == SetupState.Code)
+    {
+        <p class="small">@T["setup.code_intro"]</p>
+    }
 
     @if (message is not null)
     {
@@ -28,6 +37,14 @@
     }
 
     <EditForm Model="Input" FormName="setup" OnValidSubmit="CreateAsync" method="post" class="stack">
+        @if (state == SetupState.Code)
+        {
+            <div class="field">
+                <label for="code">@T["setup.code"]</label>
+                <InputText id="code" class="input" @bind-Value="Input.Code" autocomplete="off" required aria-describedby="code-hint" />
+                <span class="hint" id="code-hint">@T["setup.code_hint"]</span>
+            </div>
+        }
         <div class="field">
             <label for="name">@T["user.name"]</label>
             <InputText id="name" class="input" @bind-Value="Input.Name" autocomplete="name" required maxlength="100" />
@@ -52,6 +69,7 @@
     [SupplyParameterFromForm]
     private SetupInput Input { get; set; } = default!;
 
+    private SetupState state;
     private string? message;
 
     public sealed class SetupInput
@@ -61,12 +79,15 @@
         public string Email { get; set; } = "";
 
         public string Password { get; set; } = "";
+
+        public string Code { get; set; } = "";
     }
 
     protected override async Task OnInitializedAsync()
     {
         Input ??= new();
-        if (!Suite.LocalLogin || await Accounts.AnyUsersAsync())
+        state = Suite.LocalLogin ? await Accounts.SetupStateAsync(Suite.Isolated) : SetupState.Done;
+        if (state == SetupState.Done)
         {
             Navigation.NavigateTo("/login");
         }
@@ -76,6 +97,12 @@
     {
         if (!Suite.LocalLogin)
         {
+            return;
+        }
+        var codeGiven = Code.Matches(Input.Code);
+        if (state == SetupState.Code && !codeGiven)
+        {
+            message = T["setup.code_wrong"];
             return;
         }
         if (string.IsNullOrWhiteSpace(Input.Name) || Input.Name.Trim().Length > 100
@@ -89,7 +116,7 @@
             message = T["user.password_hint", AccountService.MinPasswordLength];
             return;
         }
-        var user = await Accounts.CreateFirstAdminAsync(Input.Name, Input.Email, Input.Password, Text.CurrentLanguage);
+        var user = await Accounts.CreateFirstAdminAsync(Input.Name, Input.Email, Input.Password, Text.CurrentLanguage, Suite.Isolated, codeGiven);
         if (user is null)
         {
             Navigation.NavigateTo("/login");

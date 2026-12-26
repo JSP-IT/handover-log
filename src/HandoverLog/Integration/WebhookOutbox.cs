@@ -45,7 +45,8 @@ public sealed class WebhookOutbox(SettingsService settings, SuiteSettings suite)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(handover);
-        if (handover.IsDemo)
+        // In isolated mode nothing waits for later: turning the mode off sends no backlog.
+        if (handover.IsDemo || suite.Isolated)
         {
             return;
         }

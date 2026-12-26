@@ -29,4 +29,10 @@ internal static partial class Log
 
     [LoggerMessage(9, LogLevel.Information, "Webhook endpoint {EndpointId} answered 410 Gone and was turned off")]
     public static partial void WebhookGone(ILogger logger, int endpointId);
+
+    [LoggerMessage(10, LogLevel.Information, "Isolated mode: no outbound connections. Ignored settings: {Names}")]
+    public static partial void Isolated(ILogger logger, string names);
+
+    [LoggerMessage(11, LogLevel.Warning, "No administrator can sign in with a password. The page /setup makes one with this code, which changes at every start: {Code}")]
+    public static partial void SetupCode(ILogger logger, string code);
 }

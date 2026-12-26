@@ -10,6 +10,10 @@
             <img src="favicon.svg" alt="" />
             <span>@T["app.name"]<small>@OrganizationName</small></span>
         </a>
+        @if (Suite.Isolated)
+        {
+            <AuthorizeView Roles="Admin" Context="admin"><span class="isolated-badge">@T["isolated.badge"]</span></AuthorizeView>
+        }
         <AuthorizeView>
             <Authorized>
                 <nav class="nav" aria-label="@T["nav.main"]">

@@ -37,8 +37,11 @@ builder.Services.AddSingleton<IEventOutbox, WebhookOutbox>();
 builder.Services.AddSingleton<HandoverService>();
 builder.Services.AddSingleton<AdminService>();
 builder.Services.AddSingleton<AccountService>();
+builder.Services.AddSingleton<SetupCode>();
 builder.Services.AddSingleton<Text>();
 builder.Services.AddSingleton(suite);
+// Every HTTP client goes through the gate, which refuses in isolated mode.
+builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler(() => new OutboundGate(suite)));
 builder.Services.AddSingleton<RetentionService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RetentionService>());
 
@@ -65,11 +68,20 @@ builder.Services.AddHttpClient(SuiteBarClient.HttpClientName, client => client.T
 builder.Services.AddSingleton<SuiteBarClient>();
 
 builder.Services.Configure<EmailOptions>(config.GetSection("Email"));
-if (EmailOptions.PasswordFromFile(config) is { } smtpPassword)
+if (!suite.Isolated && EmailOptions.PasswordFromFile(config) is { } smtpPassword)
 {
     builder.Services.PostConfigure<EmailOptions>(options => options.Password = smtpPassword);
 }
-builder.Services.AddSingleton<IEmailTransport, SmtpTransport>();
+if (suite.Isolated)
+{
+    // Without a server email is off everywhere: nothing is queued, and turning the mode off sends no backlog.
+    builder.Services.PostConfigure<EmailOptions>(options => options.Host = null);
+    builder.Services.AddSingleton<IEmailTransport, RefusingTransport>();
+}
+else
+{
+    builder.Services.AddSingleton<IEmailTransport, SmtpTransport>();
+}
 builder.Services.AddSingleton<EmailNotifier>();
 builder.Services.AddSingleton<IHandoverNotifier>(sp => sp.GetRequiredService<EmailNotifier>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EmailNotifier>());
@@ -155,6 +167,14 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 var app = builder.Build();
 
 await Startup.PrepareDatabaseAsync(app.Services, config);
+if (suite.Isolated)
+{
+    Log.Isolated(app.Logger, suite.Ignored.Count > 0 ? string.Join(", ", suite.Ignored) : "none");
+    if (await app.Services.GetRequiredService<AccountService>().SetupStateAsync(isolated: true) == SetupState.Code)
+    {
+        Log.SetupCode(app.Logger, app.Services.GetRequiredService<SetupCode>().Value);
+    }
+}
 
 app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())

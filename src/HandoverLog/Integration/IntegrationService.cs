@@ -3,6 +3,7 @@ using System.Text;
 using HandoverLog.Data;
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
+using HandoverLog.Suite;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,7 +21,8 @@ public sealed class IntegrationService(
     IDbContextFactory<HandoverDbContext> dbFactory,
     SettingsService settings,
     IDataProtectionProvider protection,
-    OutboundGuard guard)
+    OutboundGuard guard,
+    SuiteSettings suite)
 {
     public const string KeyPrefix = "hlk_";
 
@@ -162,6 +164,10 @@ public sealed class IntegrationService(
     public async Task SendTestAsync(Actor actor, int id, CancellationToken ct = default)
     {
         RequireAdmin(actor);
+        if (suite.Isolated)
+        {
+            throw new HandoverException("webhook_isolated");
+        }
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var endpoint = await db.WebhookEndpoints.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id, ct) ?? throw new HandoverException("not_found");
         if (!endpoint.IsEnabled)

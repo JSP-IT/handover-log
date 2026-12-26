@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using HandoverLog.Data;
 using HandoverLog.Domain;
+using HandoverLog.Suite;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,6 +22,7 @@ public sealed class WebhookDispatcher(
     IHttpClientFactory clients,
     IDataProtectionProvider protection,
     TimeProvider time,
+    SuiteSettings suite,
     ILogger<WebhookDispatcher> logger) : BackgroundService
 {
     public const string ClientName = "webhooks";
@@ -66,9 +68,13 @@ public sealed class WebhookDispatcher(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Sends the deliveries that are due now. Returns how many were attempted.</summary>
+    /// <summary>Sends the deliveries that are due now. Returns how many were attempted: none in isolated mode, where they wait.</summary>
     public async Task<int> RunOnceAsync(CancellationToken ct = default)
     {
+        if (suite.Isolated)
+        {
+            return 0;
+        }
         var now = time.GetUtcNow().UtcDateTime;
         List<WebhookDelivery> due;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))

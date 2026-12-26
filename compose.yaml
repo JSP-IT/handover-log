@@ -12,6 +12,8 @@ services:
       Seed__SampleData: ${SAMPLE_DATA:-false}
       Security__SecureCookies: ${SECURE_COOKIES:-false}
       Security__TrustedProxies: ${TRUSTED_PROXIES:-}
+      # true: the app opens no outbound connections at all. See "Operating Modes and Deployment Options" in README.md.
+      ISOLATED_MODE: ${ISOLATED_MODE:-false}
       PUBLIC_URL: ${PUBLIC_URL:-}
       Email__Host: ${SMTP_HOST:-}
       Email__Port: ${SMTP_PORT:-587}
