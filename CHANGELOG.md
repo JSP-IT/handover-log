@@ -38,6 +38,8 @@ All notable changes to this project are documented in this file. The format is b
 - After changing the password in a session that came from single sign-on, signing out ends the session at the sign-in
   service too.
 - Your account page fits the screen of a phone and no longer scrolls sideways.
+- On a phone and a tablet the choice **All** of the follow-ups was cut away and could not be pressed, and the start and
+  the end of a shift were partly on top of the next field.
 
 ## [0.4.5] - 2026-12-26
 
