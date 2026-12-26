@@ -153,7 +153,7 @@ public sealed class BackchannelLogoutTests(BackchannelLogoutFixture fixture) : I
         }
 
         // Told twice, or about a session that the app does not have: nothing more happens.
-        await EndAsync(Logout("sid-laptop", "sub-many"));
+        await EndAsync(new(Logout("sid-laptop", "sub-many")) { ["iat"] = DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeSeconds() });
         await EndAsync(Logout("sid-unknown", "sub-many"));
         Assert.True(await IsSignedInAsync(phone));
 

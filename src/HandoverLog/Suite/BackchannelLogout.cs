@@ -121,7 +121,7 @@ public static partial class BackchannelLogout
     private static async Task StoreAsync(HandoverDbContext db, EndedSession ended, long now)
     {
         await db.EndedSessions.Where(e => e.ExpiresAt < now).ExecuteDeleteAsync();
-        if (!await db.EndedSessions.AnyAsync(e => e.SessionId == ended.SessionId && e.Subject == ended.Subject && e.IssuedAt >= ended.IssuedAt))
+        if (!await db.EndedSessions.AnyAsync(e => e.SessionId == ended.SessionId && e.Subject == ended.Subject && (e.SessionId != null || e.IssuedAt >= ended.IssuedAt)))
         {
             db.EndedSessions.Add(ended);
             await db.SaveChangesAsync();
