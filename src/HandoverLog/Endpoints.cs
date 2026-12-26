@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.Json;
 using HandoverLog.Auth;
 using HandoverLog.Data;
@@ -36,7 +35,7 @@ public static class Endpoints
             return endSession is null ? Results.LocalRedirect("/login") : Results.Redirect(endSession);
         });
 
-        app.MapPost("/language", async (HttpContext context, IAntiforgery antiforgery, IDbContextFactory<HandoverDbContext> dbFactory) =>
+        app.MapPost("/language", async (HttpContext context, IAntiforgery antiforgery, SuiteBarClient bar) =>
         {
             if (!await antiforgery.IsRequestValidAsync(context))
             {
@@ -45,33 +44,9 @@ public static class Endpoints
             var form = await context.Request.ReadFormAsync();
             var language = Text.Normalize(form["language"]);
             var returnUrl = form["returnUrl"].ToString();
-            context.Response.Cookies.Append(LanguageProvider.CookieName, language, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Strict,
-                Secure = context.Request.IsHttps,
-                MaxAge = TimeSpan.FromDays(365),
-            });
-
-            if (context.User.Identity?.IsAuthenticated == true)
-            {
-                await using var db = await dbFactory.CreateDbContextAsync();
-                var user = await db.Users.FindAsync(context.User.Id());
-                if (user is not null)
-                {
-                    user.Locale = language;
-                    await db.SaveChangesAsync();
-                    // The new cookie keeps the session's ID token (for signing out at the provider) and its tokens for
-                    // calls to other apps.
-                    var principal = AccountService.Principal(user);
-                    if (context.User.FindFirst(SuiteTokenStore.SessionClaim) is { } session)
-                    {
-                        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(session.Type, session.Value));
-                    }
-                    var current = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                    await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, current.Properties);
-                }
-            }
+            await LanguageChoice.SaveAsync(context, language);
+            // Also when the person has already left the page: the choice holds in the whole suite.
+            await bar.ChooseLanguageAsync(context.User, language, CancellationToken.None);
             return Results.LocalRedirect(IsLocal(returnUrl) ? returnUrl : "/");
         });
 

@@ -91,7 +91,7 @@ public sealed class Settings
     /// </summary>
     public string InstallationId { get; set; } = "";
 
-    /// <summary>The export id of the last import from another JSP-IT Business Suite installation, or null.</summary>
+    /// <summary>The export id of the last import from another Business Suite installation, or null.</summary>
     public string? LastImportId { get; set; }
 }
 

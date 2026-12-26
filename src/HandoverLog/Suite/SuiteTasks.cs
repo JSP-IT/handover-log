@@ -69,7 +69,7 @@ public sealed record TaskStatusInfo(string Status, DateTime? DoneUtc);
 public sealed record TaskStatusResult(TaskCallState State, IReadOnlyDictionary<string, TaskStatusInfo> Tasks);
 
 /// <summary>
-/// Sends follow-ups as tasks to the apps of JSP-IT Business Suite that take them (SUITE_TASK_URLS, such as Business
+/// Sends follow-ups as tasks to the apps of Business Suite that take them (SUITE_TASK_URLS, such as Business
 /// Checklists and Employee Onboarding) through their task endpoints: <c>GET /api/suite/tasks/targets</c>,
 /// <c>POST /api/suite/tasks</c> and <c>GET /api/suite/tasks?ids=</c>. Every call is made from the server with the
 /// signed-in person's own access token, so each app applies the person's own role. The answers are untrusted input:
@@ -96,10 +96,10 @@ public sealed partial class SuiteTaskClient(SuiteSettings suite, SuiteTokenStore
     private const int MaxResponseBytes = 1024 * 1024;
 
     /// <summary>The apps that take tasks, by id, with the short host names the suite gives them.</summary>
-    private static readonly (string Id, string Host, string Name)[] KnownApps =
+    private static readonly (string Id, string Host)[] KnownApps =
     [
-        ("business-checklists", "checklists", "Business Checklists"),
-        ("employee-onboarding", "onboarding", "Employee Onboarding"),
+        ("business-checklists", "checklists"),
+        ("employee-onboarding", "onboarding"),
     ];
 
     /// <summary>Which configured address answered as which app, learned from the targets answers.</summary>
@@ -364,7 +364,7 @@ public sealed partial class SuiteTaskClient(SuiteSettings suite, SuiteTokenStore
     }
 
     /// <summary>A name for a configured address before (or without) its answer: the JSP-IT app its host names, else the host.</summary>
-    public static string NameForUrl(string baseUrl) => KnownAppForUrl(baseUrl)?.Name ?? new Uri(baseUrl).Host;
+    public static string NameForUrl(string baseUrl) => KnownAppForUrl(baseUrl) is { } known ? SuiteApps.Name(known.Id, Text.CurrentLanguage) : new Uri(baseUrl).Host;
 
     /// <summary>Shortens text to <paramref name="max"/> characters, ending with an ellipsis when it was longer.</summary>
     public static string Shorten(string text, int max)
@@ -373,7 +373,7 @@ public sealed partial class SuiteTaskClient(SuiteSettings suite, SuiteTokenStore
         return text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
     }
 
-    private static (string Id, string Host, string Name)? KnownAppForUrl(string baseUrl)
+    private static (string Id, string Host)? KnownAppForUrl(string baseUrl)
     {
         var host = new Uri(baseUrl).Host;
         var label = host.Split('.')[0];
@@ -417,8 +417,8 @@ public sealed partial class SuiteTaskClient(SuiteSettings suite, SuiteTokenStore
                 return new TaskSource(null, fallback, TaskCallState.Unsupported, []);
             }
 
-            var name = parsed.Name ?? KnownName(parsed.App) ?? parsed.App;
-            names[parsed.App] = name;
+            names[parsed.App] = parsed.Name ?? parsed.App;
+            var name = SuiteApps.Known(parsed.App, Text.CurrentLanguage) ?? names[parsed.App];
             return new TaskSource(parsed.App, name, TaskCallState.Ok, parsed.Targets);
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || (e is OperationCanceledException && !ct.IsCancellationRequested))
@@ -439,20 +439,8 @@ public sealed partial class SuiteTaskClient(SuiteSettings suite, SuiteTokenStore
         return appUrls.TryGetValue(app, out var url) ? url : null;
     }
 
-    private string NameOf(string app) => names.TryGetValue(app, out var name) ? name : KnownName(app) ?? app;
-
-    private static string? KnownName(string app)
-    {
-        foreach (var known in KnownApps)
-        {
-            if (known.Id == app)
-            {
-                return known.Name;
-            }
-        }
-
-        return null;
-    }
+    /// <summary>The name saved with a sent task: English for the apps of the suite, which the pages name by the id.</summary>
+    private string NameOf(string app) => SuiteApps.Known(app, "en") ?? (names.TryGetValue(app, out var name) ? name : app);
 
     private static HttpRequestMessage Request(HttpMethod method, string url, string token)
     {

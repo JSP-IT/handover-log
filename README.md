@@ -6,22 +6,22 @@
 ![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)
 ![Blazor](https://img.shields.io/badge/Blazor-Server-512bd4)
 
-> **Part of [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite)**: JSP-IT business apps as one self-hosted suite, with single sign-on, a shared dashboard and one Docker Compose setup. Handover Log also works on its own, as described below.
+> **Part of [Business Suite](https://github.com/JSP-IT/jsp-business-suite)**: JSP-IT business apps as one self-hosted suite, with single sign-on, a shared dashboard and one Docker Compose setup. Handover Log also works on its own, as described below.
 
 A self-hosted application for **shift and responsibility handovers** in small businesses (in Finnish:
 **Vuoronvaihto**). The person ending a shift writes down the situation, what was **done and what is still open**,
 and the **follow-ups** someone has to take care of, on a structured template. The next shift **acknowledges** it
 explicitly, and from then on the handover is **locked**: corrections are added as documented **amendments**, and
 everything is kept in a **searchable history** with an **audit trail**. PDF and CSV reports, optional email,
-Finnish and English.
+Finnish and English. In Finnish the app is called *Vuoronvaihto*.
 
 Handover Log records handovers between shifts; it does not plan the shifts themselves. Runs on your own server
 with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 
 ![Inbox: a handover waiting for acknowledgement, the person's follow-ups and the team's latest shifts](docs/screenshots/home.png)
 
-> **Status: v0.4.5** (example data). The complete handover workflow, templates, follow-ups, amendments, history,
-> reports, email, retention, single sign-on, the JSP-IT Business Suite endpoints (with equipment problems to
+> **Status: v0.5.0.** One language and one sign-out with the suite, and an isolated mode for closed networks. The complete handover workflow, templates, follow-ups, amendments, history,
+> reports, email, retention, single sign-on, the Business Suite endpoints (with equipment problems to
 > Equipment Checkout and follow-ups as tasks in other suite apps), and a versioned integration API
 > with webhooks, following version 1.0.0 of the JSP-IT interoperability standard (see
 > [Interoperability](#interoperability)). See the [changelog](CHANGELOG.md).
@@ -38,7 +38,7 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 - [Roles](#roles)
 - [Time zones](#time-zones)
 - [Configuration](#configuration)
-- [Single sign-on and JSP-IT Business Suite](#single-sign-on-and-jsp-it-business-suite)
+- [Single sign-on and Business Suite](#single-sign-on-and-business-suite)
 - [Integration API and webhooks](#integration-api-and-webhooks)
 - [Interoperability](#interoperability)
 - [Privacy and retention](#privacy-and-retention)
@@ -73,7 +73,7 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
   amendment to the person who acknowledged, and an assigned follow-up to its person. Each user can turn them off.
 - **Audit trail:** every change with its time and person; it cannot be edited.
 - **Integrations:** a versioned API (`/api/v1`, OpenAPI 3.1) for checklist apps and business calendars, and signed
-  webhook events; single sign-on (OpenID Connect) and the JSP-IT Business Suite dashboard endpoints.
+  webhook events; single sign-on (OpenID Connect) and the Business Suite dashboard endpoints.
 - **Privacy:** minimal personal data, configurable retention periods, per-person data export.
 - **Finnish and English**, responsive on phones, tablets and desktops, keyboard and screen reader friendly.
 - **Light and dark:** follows the device's setting; printed pages, PDFs and emails stay light.
@@ -127,7 +127,7 @@ the `data` volume. The container runs as a non-root user in a minimal ("chiseled
 health check.
 
 Ready-made images for `linux/amd64` and `linux/arm64` are published with each release as
-`ghcr.io/jsp-it/handover-log:<version>` (for example `0.4.5`, or `0.4` for the latest 0.4 release).
+`ghcr.io/jsp-it/handover-log:<version>` (for example `0.5.0`, or `0.5` for the latest 0.5 release).
 
 To use PostgreSQL instead of SQLite:
 
@@ -202,7 +202,7 @@ By default it runs as a server with its own user accounts.
 | Server | Supported | The only way it runs. The shift that leaves and the shift that comes use the same installation. |
 | Local | Not supported | Handovers are never kept in the browser. On one's own computer it still runs as a server. |
 | Offline | Not supported | A handover is written, read and acknowledged with a live connection to the server. |
-| Isolated | Supported **from the next release** | `ISOLATED_MODE=true`: no connection leaves the application. Single sign-on, the suite features, email and webhooks are off; the whole handover workflow, reports and the [integration API](#integration-api-and-webhooks) work. |
+| Isolated | Supported | `ISOLATED_MODE=true`: no connection leaves the application. Single sign-on, the suite features, email and webhooks are off; the whole handover workflow, reports and the [integration API](#integration-api-and-webhooks) work. |
 | Headless | Not supported | There is no command-line tool. Other systems can create and read handovers through the integration API, but the server runs the same way. |
 | Suite-integrated | Supported | Single sign-on, the dashboard's views and bell, equipment problems and follow-ups as tasks. |
 
@@ -211,7 +211,7 @@ By default it runs as a server with its own user accounts.
 | Needs a server | Yes: a container, or a package for Linux, Windows or macOS |
 | Internet | Not needed to run; only for downloading the application, or when you set a provider, mail server or webhook receiver that is there |
 | Local network | Browsers must reach the server; the server must reach other services only when you have set them |
-| Sign-in | Own accounts with a password, [single sign-on](#single-sign-on-and-jsp-it-business-suite), or both; API keys for other systems |
+| Sign-in | Own accounts with a password, [single sign-on](#single-sign-on-and-business-suite), or both; API keys for other systems |
 | Where the data is | SQLite file `/data/handover-log.db` in the `data` volume, or your PostgreSQL database |
 | Data this app owns | Handovers with their acknowledgements and amendments, follow-ups, teams, templates and the audit trail |
 | Synchronization | None. The status of a follow-up sent as a task is asked when somebody looks at it |
@@ -234,7 +234,7 @@ By default it runs as a server with its own user accounts.
 **Alone, for one warehouse.** `docker compose up -d`, create the administrator, add the teams and people. New
 handovers wait in each person's inbox, so email is not needed.
 
-**In JSP-IT Business Suite.** The suite's Compose file sets everything. With your own provider and Equipment Checkout,
+**In Business Suite.** The suite's Compose file sets everything. With your own provider and Equipment Checkout,
 give the settings to this application's `compose.yaml`:
 
 ```bash
@@ -285,8 +285,8 @@ Every integration is optional, and Handover Log works fully without them.
 - **What is due this week.** Business Calendar shows a person's follow-ups next to bookings and contract dates. It only
   reads them; a follow-up is changed here.
 
-**Setting up.** [Single sign-on](#single-sign-on-and-jsp-it-business-suite) first, then the addresses in
-[Configuration](#configuration). A feature without its address is hidden. In JSP-IT Business Suite all is set for you.
+**Setting up.** [Single sign-on](#single-sign-on-and-business-suite) first, then the addresses in
+[Configuration](#configuration). A feature without its address is hidden. In Business Suite all is set for you.
 
 **Sign-in and roles.** Calls between the suite's applications are made with the signed-in person's own access token, so
 each application applies the role that the person has there. API keys are only for the integration API.
@@ -320,7 +320,7 @@ tested with the API or the webhooks yet. Who uses whom in the whole suite:
 Nobody acknowledges their own handover. The rules are checked on the server for every action, not only hidden in
 the user interface. An administrator cannot remove their own administrator rights, and the last active
 administrator cannot be removed. Changing a user's role or deactivating them ends their sessions. With single
-sign-on, the provider decides the roles; see [below](#single-sign-on-and-jsp-it-business-suite).
+sign-on, the provider decides the roles; see [below](#single-sign-on-and-business-suite).
 
 ## Time zones
 
@@ -354,7 +354,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `Email__Security` | `Auto` | `Auto`, `StartTls`, `SslOnConnect` or `None`. |
 | `Email__Username`, `Email__Password` | | SMTP credentials, if the server needs them. |
 | `Email__Password_FILE` | | A file that holds the SMTP password, such as a Docker secret, used when `Email__Password` is empty. It is read at the start and trimmed; a file that cannot be read stops the start. |
-| `Email__From`, `Email__FromName` | , `Handover Log` | Sender of the notifications. |
+| `Email__From`, `Email__FromName` | | Sender of the notifications. Without a name it is *Handover Log*, or *Vuoronvaihto* for those who use Finnish. |
 | `Email__AppUrl` | | Public address of the application, used for links in emails, and as `PUBLIC_URL` unless that is set. |
 | `PUBLIC_URL` | (`Email__AppUrl`) | The address people use, for example `https://handovers.example.com`. Needed with `OIDC_ISSUER`; also the base of the `url` fields of the API and the webhooks. |
 | `ISOLATED_MODE` | `false` | `true`: the application opens no outbound connections at all, whatever the other settings say (single sign-on, the suite features, email and webhooks are off). Any other value than `true` or `false` stops the start. See [Operating Modes](#operating-modes-and-deployment-options). |
@@ -363,7 +363,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `OIDC_CLIENT_SECRET` | | The client secret (or `OIDC_CLIENT_SECRET_FILE`, a file that holds it). |
 | `OIDC_PROVIDER_NAME` | | Name on the sign-in button. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in, the setup page and password changes when single sign-on is on. |
-| `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked first in the header at every screen width. With single sign-on, the header also gets the suite bar; see [below](#notifications-and-messages-in-the-suite). |
+| `SUITE_URL` | | Address of the Business Suite dashboard, linked first in the header at every screen width. With single sign-on, the header also gets the suite bar; see [below](#notifications-and-messages-in-the-suite). |
 | `SUITE_INTERNAL_URL` | (`SUITE_URL`) | The dashboard's internal address for the suite bar's calls from the server, for example `http://portal:8080`. |
 | `SUITE_EQUIPMENT_URL` | | Internal address of Equipment Checkout (0.3.0 or later), for example `http://equipment:8080`. With single sign-on, a handover's page then reports broken and missing equipment there; see [below](#equipment-problems-to-equipment-checkout). |
 | `SUITE_TASK_URLS` | | Internal addresses of the apps that take tasks, separated by commas, for example `http://checklists:3000,http://onboarding:8080`. With single sign-on, an open follow-up can then be sent as a task to Business Checklists or Employee Onboarding; see [below](#follow-ups-as-tasks-in-other-apps). |
@@ -382,7 +382,7 @@ and the audit trail are database triggers on both.
 Behind a reverse proxy with HTTPS, set `Security__SecureCookies=true` and `Security__TrustedProxies` to the proxy's
 address (or `Security__TrustedNetworks` to its network).
 
-## Single sign-on and JSP-IT Business Suite
+## Single sign-on and Business Suite
 
 The application can sign people in through an OpenID Connect provider such as Keycloak, Microsoft Entra ID or any
 other standard provider. Register it at the provider as a confidential client with:
@@ -409,17 +409,17 @@ sign-on button.
   on. The application remembers an ended session for at least 30 days and at least as long as its cookies live. If it does not answer
   when the provider calls, its session lasts until it expires. Without single sign-on the address answers 404.
 - **Suite endpoints.** With single sign-on on, the application implements integration contract 1 of
-  [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md): a dashboard
+  [Business Suite](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md): a dashboard
   summary (handovers to acknowledge, the person's open and overdue follow-ups, drafts), the "Today" feed and the
   agenda (follow-ups due, handovers to acknowledge, acknowledgements and amendments), the notifications of the
   dashboard's bell, removable demo data, and an export and import of all the data for moving to another
   installation. They accept only the provider's access
-  tokens for the application's client; see [docs/api.md](docs/api.md#jsp-it-business-suite-endpoints). They are
+  tokens for the application's client; see [docs/api.md](docs/api.md#business-suite-endpoints). They are
   covered by automated tests against the contract with a simulated provider.
 
 ### Notifications and messages in the suite
 
-With single sign-on and `SUITE_URL`, Handover Log takes part in the suite dashboard's notifications (JSP-IT Business
+With single sign-on and `SUITE_URL`, Handover Log takes part in the suite dashboard's notifications (Business
 Suite 0.11.0 or later):
 
 - **Notifications endpoint.** `GET /api/suite/notifications` tells the dashboard's bell what waits for the person:
@@ -434,6 +434,12 @@ Suite 0.11.0 or later):
   access token, which stays on the server; the answer is kept for a minute and refreshed every five minutes while the
   page is open. When the dashboard is down, slow (3-second limit) or the session has no token (a password sign-in, or
   a session from before a restart), there is no bell and no notice, and everything else works as before.
+- **One language.** Handover Log is in the language the person has chosen in the suite. The dashboard's link
+  (`/auth/oidc/login?next=...&lang=fi`) decides the first page, and a page opened in another way follows the `language`
+  of the suite bar: it is saved for the person and the page is loaded again once, unless the person has already typed
+  something (then the next page is in the new language). FI/EN in the top bar changes the language here at once and
+  tells the dashboard (`PUT /api/suite-bar/language`, at most 3 seconds), so that the other apps follow; if that fails,
+  the session keeps its own language. An administrator who changes another person's language changes it only here.
 
 ### Equipment problems to Equipment Checkout
 
@@ -610,7 +616,7 @@ Test a restore now and then. A restored database is migrated to the current vers
 - `Reports/` writes the PDFs (with [PDFsharp-MigraDoc](https://www.pdfsharp.com/)) and the CSV files;
   `Email/EmailNotifier.cs` sends notifications in the background with [MailKit](https://github.com/jstedfast/MailKit).
 - `Integration/` has the `/api/v1` endpoints, API keys, idempotency, and the webhook outbox and dispatcher;
-  `Suite/` has single sign-on and the JSP-IT Business Suite endpoints.
+  `Suite/` has single sign-on and the Business Suite endpoints.
 - Texts are in `Localization/fi.json` and `en.json`; a test checks that both languages have the same keys.
 
 ## Development

@@ -32,7 +32,7 @@ public sealed record ImportError(string Error, string Message, [property: JsonIg
 public sealed record ImportNotEmpty(string Error, string Message, IReadOnlyDictionary<string, int> Blocking);
 
 /// <summary>
-/// Moving to another JSP-IT Business Suite installation (integration contract 1): <c>GET /api/suite/export</c> gives the
+/// Moving to another Business Suite installation (integration contract 1): <c>GET /api/suite/export</c> gives the
 /// whole export document, <c>GET /api/suite/import</c> tells whether the app is empty and <c>POST /api/suite/import</c>
 /// imports a document into an empty app. Administrators only; the checks are those of the other suite endpoints. See
 /// <see cref="SuiteExportData"/>.

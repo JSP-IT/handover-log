@@ -4,6 +4,7 @@
 @inject AdminService Admin
 @inject NavigationManager Navigation
 @inject SuiteSettings Suite
+@inject SuiteBarClient Bar
 
 <PageTitle>@Heading – @T["app.name"]</PageTitle>
 
@@ -133,6 +134,7 @@ else if (loaded)
     private string email = "";
     private UserRole role = UserRole.Employee;
     private string locale = Text.CurrentLanguage;
+    private string? savedLocale;
     private string? password;
     private bool active = true;
     private bool linked;
@@ -157,7 +159,7 @@ else if (loaded)
             name = user.Name;
             email = user.Email;
             role = user.Role;
-            locale = user.Locale;
+            locale = savedLocale = user.Locale;
             active = user.IsActive;
             linked = user.OidcSubject is not null;
             teamIds = [.. user.Memberships.Select(m => m.TeamId)];
@@ -188,7 +190,8 @@ else if (loaded)
         error = null;
         try
         {
-            var actor = (await AuthState).User.Actor();
+            var person = (await AuthState).User;
+            var actor = person.Actor();
             await Admin.SaveUserAsync(actor, Id, new UserForm
             {
                 Name = name,
@@ -199,7 +202,13 @@ else if (loaded)
                 Password = string.IsNullOrEmpty(password) ? null : password,
                 TeamIds = teamIds,
             }, Suite.LocalLogin);
-            Navigation.NavigateTo("/admin/users");
+            // Only a person's own language is a choice for the whole suite; the next page is then loaded in it.
+            var ownLanguage = Bar.Enabled && Id == actor.UserId && locale != savedLocale;
+            if (ownLanguage)
+            {
+                await Bar.ChooseLanguageAsync(person, locale, CancellationToken.None);
+            }
+            Navigation.NavigateTo("/admin/users", forceLoad: ownLanguage);
         }
         catch (HandoverException e)
         {

@@ -35,7 +35,7 @@
             <ul class="fu-tasks small">
                 @foreach (var task in FollowUp.Tasks.OrderBy(t => t.SentUtc).ThenBy(t => t.Id))
                 {
-                    var label = T["followup.task.sent", task.AppName, task.Title];
+                    var label = T["followup.task.sent", NameOf(task), task.Title];
                     <li>
                         @if (task.TaskUrl is { } url)
                         {
@@ -86,8 +86,9 @@
 
     /// <summary>The app whose task, when done there, marked the follow-up done here.</summary>
     private string? CompletedByApp => FollowUp.CompletedById is null && FollowUp.Status == FollowUpStatus.Done
-        ? FollowUp.Tasks.FirstOrDefault(t => t.Status == FollowUpTask.Done && t.DoneApplied)?.AppName
-        : null;
+        && FollowUp.Tasks.FirstOrDefault(t => t.Status == FollowUpTask.Done && t.DoneApplied) is { } done ? NameOf(done) : null;
+
+    private static string NameOf(FollowUpTask task) => SuiteApps.Known(task.App, Text.CurrentLanguage) ?? task.AppName;
 
     private string StatusText(FollowUpTask task) => task.Status switch
     {

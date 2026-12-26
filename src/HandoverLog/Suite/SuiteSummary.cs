@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Suite;
 
-/// <summary>One number on the JSP-IT Business Suite dashboard.</summary>
+/// <summary>One number on the Business Suite dashboard.</summary>
 public sealed record SummaryItem(string Id, string Label, int Value, string Tone, string Url);
 
 /// <summary>The answer of <c>GET /api/suite/summary</c> (integration contract 1).</summary>

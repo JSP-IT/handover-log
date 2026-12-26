@@ -12,7 +12,7 @@ namespace HandoverLog.Handovers;
 public sealed record FollowUpTaskOutcome(TaskCallState State, FollowUpTask? Task = null);
 
 /// <summary>
-/// Open follow-ups sent as tasks to other apps of JSP-IT Business Suite (SUITE_TASK_URLS), such as a one-off checklist
+/// Open follow-ups sent as tasks to other apps of Business Suite (SUITE_TASK_URLS), such as a one-off checklist
 /// in Business Checklists or a task of an onboarding in Employee Onboarding, with the status coming back. The task is
 /// created as the signed-in person; its link is stored with the follow-up only once the other app has it, so a failure
 /// changes nothing here. Sending again to the same app gives the same task there (the idempotency key). The status is

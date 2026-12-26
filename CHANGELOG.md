@@ -6,9 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Security
 
-- **Signing out of JSP-IT Business Suite signs out here too.** Before, the app stayed signed in until its own session
+- **Signing out of Business Suite signs out here too.** Before, the app stayed signed in until its own session
   expired, so on a shared computer the next person got in. Now the sign-in service tells the app when a person signs out
   in the suite or in another app of it, or when an administrator ends their sessions there. The sessions of that browser end at
   once, and a page that is open within a minute. Other browsers, and sessions that started with a password, go on. The
@@ -20,12 +22,18 @@ All notable changes to this project are documented in this file. The format is b
   settings: single sign-on, the suite features, email and webhooks are off, and people sign in with the app's own passwords. The log names the settings that are
   ignored, and administrators see a badge on every page and the reason in the settings. Webhook deliveries that already waited continue when the mode is turned off; the REST API and its keys keep working. If everybody has used single
   sign-on, the setup page gives an administrator a password with a code from the server's log.
-- The example data that JSP-IT Business Suite adds has the evening shift handover about the broken tablet, which the
+- The example data that Business Suite adds has the evening shift handover about the broken tablet, which the
   example data of Equipment Checkout refers to, and tells the suite its address, so that the two can be linked.
 
 ### Changed
 
-- The link back to JSP-IT Business Suite is always first in the header, also on a phone, and no longer in the menu.
+- The link back to Business Suite is always first in the header, also on a phone, and no longer in the menu. It
+  always says **Business Suite**, the name the suite and its apps now use for it everywhere. On a phone it is on a
+  row of its own above the app's name.
+- In Finnish, this app and the others of Business Suite are called by their Finnish names everywhere, as here
+  *Vuoronvaihto*. Earlier the names of the other apps were in English, for example where equipment problems are reported
+  to *Lainausrekisteri* and follow-ups are sent as tasks to *Tarkistuslistat*. The sender of the emails is also called
+  *Vuoronvaihto* for those who use Finnish, unless `Email__FromName` sets a name.
 - The header fits the screen at every width: the menu is behind the menu button until all of it fits on one row.
 - "Today" on the suite's dashboard shows a handover or an amendment that waits for your acknowledgement every day until
   it is acknowledged, not only on the day it came.
@@ -34,6 +42,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **The app follows the language chosen in Business Suite**, and the suite follows the language chosen in the app. An
+  app opened from the suite's dashboard shows its first page in the language of the dashboard, a page opened from a
+  bookmark or an email changes to it, and FI/EN here changes the language of the whole suite. The choice is saved for you,
+  so emails follow it too. A page on which you have already typed something is not loaded again: the next page is in the
+  new language.
 - The start page no longer lists handovers and follow-ups of a team that you have left and that you cannot open.
 - After changing the password in a session that came from single sign-on, signing out ends the session at the sign-in
   service too.
@@ -231,7 +244,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/JSP-IT/handover-log/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/JSP-IT/handover-log/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/JSP-IT/handover-log/compare/v0.4.2...v0.4.3

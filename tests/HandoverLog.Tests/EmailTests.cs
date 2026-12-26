@@ -52,6 +52,7 @@ public sealed class EmailTests : IAsyncLifetime
 
         var message = Assert.Single(messages);
         Assert.Equal("finn@example.com", message.To.Mailboxes.Single().Address);
+        Assert.Equal("Vuoronvaihto", Assert.Single(message.From).Name);
         Assert.Equal("Kuitattava vuoronvaihto: Night shift", message.Subject);
         var body = message.TextBody;
         Assert.Contains("https://handovers.example.com/handovers/" + handover.Id, body, StringComparison.Ordinal);

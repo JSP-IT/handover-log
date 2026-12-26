@@ -10,7 +10,7 @@ namespace HandoverLog.Suite;
 public sealed record AgendaResponse(int Contract, string App, string From, string To, IReadOnlyList<FeedItem> Items);
 
 /// <summary>
-/// The person's agenda over a range of days, for the calendars of JSP-IT Business Suite: the same agenda items as in the
+/// The person's agenda over a range of days, for the calendars of Business Suite: the same agenda items as in the
 /// feed (the person's open follow-ups by their due day), with the same ids, for every day from <c>from</c> to <c>to</c>. With
 /// <c>scope=all</c>, as the dashboard's "Today" asks, also what waits for the person's acknowledgement.
 /// </summary>

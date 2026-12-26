@@ -215,7 +215,7 @@ public sealed class FollowUp
 
     public int Version { get; set; } = 1;
 
-    /// <summary>The tasks this follow-up was sent as in other apps of JSP-IT Business Suite: at most one per app.</summary>
+    /// <summary>The tasks this follow-up was sent as in other apps of Business Suite: at most one per app.</summary>
     public List<FollowUpTask> Tasks { get; set; } = [];
 }
 

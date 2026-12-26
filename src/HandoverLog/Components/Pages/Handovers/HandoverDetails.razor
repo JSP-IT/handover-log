@@ -235,7 +235,7 @@ else
                     <dt>@T["handover.shift"]</dt>
                     <dd>@Display.Period(view.Clock, h.ShiftStartUtc, h.ShiftEndUtc)@(h.ShiftLabel is { } label ? " · " + label : "")<br /><span class="hint">@view.Clock.Zone.Id</span></dd>
                     <dt>@T["handover.author"]</dt>
-                    <dd>@(h.Author?.Name ?? h.SourceName ?? "–")@(h.SourceApp is { } app ? $" ({app})" : "")</dd>
+                    <dd>@(h.Author?.Name ?? h.SourceName ?? "–")@(h.SourceApp is { } app ? $" ({SuiteApps.Name(app, Text.CurrentLanguage)})" : "")</dd>
                     <dt>@T["handover.recipient"]</dt>
                     <dd>@(h.Recipient?.Name ?? T["handover.recipient_team"])</dd>
                     @if (h.Template is { } template)
@@ -268,10 +268,10 @@ else
                     {
                         <li>
                             <span class="timeline-when">@Display.When(view.Clock, entry.Utc)</span>
-                            <span><strong>@T["audit." + entry.Action]</strong> · @entry.ActorName</span>
+                            <span><strong>@T["audit." + entry.Action]</strong> · @SuiteApps.Saved(entry.ActorName, Text.CurrentLanguage)</span>
                             @if (entry.Action != AuditActions.HandoverCreated && !string.IsNullOrWhiteSpace(entry.Detail))
                             {
-                                <span class="small muted">@entry.Detail</span>
+                                <span class="small muted">@SuiteApps.SavedDetail(entry.Action, entry.Detail, Text.CurrentLanguage)</span>
                             }
                         </li>
                     }

@@ -55,7 +55,7 @@ builder.Services.AddHttpClient(WebhookDispatcher.ClientName, client => client.Ti
 builder.Services.AddSingleton<WebhookDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
 
-// Calls to other apps of JSP-IT Business Suite as the signed-in person (only with single sign-on, and
+// Calls to other apps of Business Suite as the signed-in person (only with single sign-on, and
 // SUITE_EQUIPMENT_URL, SUITE_TASK_URLS or SUITE_URL): the person's tokens stay on the server.
 builder.Services.AddSingleton<SuiteTokenStore>();
 builder.Services.AddHttpClient(EquipmentCheckout.HttpClientName, client => client.Timeout = SuiteTokenStore.CallTimeout);
