@@ -155,7 +155,7 @@ a:hover { text-decoration: underline; }
 .brand { display: flex; align-items: center; gap: 0.6rem; color: #fff; font-weight: 650; font-size: 1.05rem; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
 .brand img { width: 2rem; height: 2rem; }
-.brand small { display: block; font-size: 0.75rem; font-weight: 400; color: var(--topbar-muted); }
+.brand small { display: block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; font-size: 0.75rem; font-weight: 400; color: var(--topbar-muted); }
 .nav { display: flex; align-items: center; gap: 0.25rem; flex: 1 1 auto; }
 .nav a { color: var(--topbar-text); padding: 0.45rem 0.8rem; border-radius: 0.5rem; font-weight: 550; white-space: nowrap; }
 .nav a:hover { background: rgb(255 255 255 / 0.1); color: #fff; text-decoration: none; }
@@ -163,6 +163,7 @@ a:hover { text-decoration: underline; }
 .nav-right { display: flex; align-items: center; gap: 0.75rem; margin-left: auto; }
 .menu { position: relative; }
 .menu > summary { list-style: none; cursor: pointer; color: #fff; padding: 0.45rem 0.8rem; border-radius: 0.5rem; font-weight: 550; white-space: nowrap; }
+.user-name { display: inline-block; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary::after { content: " ▾"; font-size: 0.75rem; }
 .menu > summary:hover { background: rgb(255 255 255 / 0.1); }
@@ -177,9 +178,14 @@ a:hover { text-decoration: underline; }
 .lang-light { border-color: var(--line-2); }
 .lang-light button { color: var(--ink-2); }
 .lang-light button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.suite-link { color: var(--topbar-text); font-size: 0.85rem; font-weight: 550; white-space: nowrap; }
+/* Isolated mode: shown to administrators on the dark top bar of both themes. */
+.isolated-badge { border: 1px solid currentColor; border-radius: 999px; padding: 0.1rem 0.6rem; font-size: 0.8125rem; font-weight: 600; color: #fff; white-space: nowrap; }
+/* The way back to the suite, first in the top bar at every width; short where the whole name does not fit. */
+.suite-link { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2.75rem; color: var(--topbar-text); font-size: 0.85rem; font-weight: 550; white-space: nowrap; }
+.suite-link-short { display: none; }
+@media (max-width: 40rem), (min-width: 80.01rem) and (max-width: 85rem) { .suite-link-full { display: none; } .suite-link-short { display: inline; } }
 .suite-link:hover { color: #fff; }
-/* The suite bar: the bell next to the link back to the dashboard, and the dashboard's messages under the top bar. */
+/* The suite bar: the bell with the number of unread notifications, and the dashboard's messages under the top bar. */
 .suite-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 0.5rem; color: var(--topbar-text); }
 .suite-bell:hover { background: rgb(255 255 255 / 0.1); color: #fff; text-decoration: none; }
 .suite-bell svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
@@ -191,7 +197,12 @@ a:hover { text-decoration: underline; }
 main:focus { outline: none; }
 .mobile-nav { display: none; }
 
-@media (max-width: 60rem) {
+@media (max-width: 95rem) {
+    .topbar-inner { gap: 1rem; }
+    .nav a, .menu > summary { padding-left: 0.6rem; padding-right: 0.6rem; }
+}
+/* The menu row needs 1250 px with the administrator's longest texts; below that it is behind the menu button. */
+@media (max-width: 80rem) {
     .topbar-inner { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
     .nav { display: none; }
     .mobile-nav { display: block; width: 100%; }
@@ -235,19 +246,20 @@ main { max-width: 90rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
 .btn-ghost:hover:not(:disabled) { background: var(--tint); }
 .btn-sm { padding: 0.3rem 0.65rem; font-size: 0.8125rem; }
 .btn-block { width: 100%; }
-.segmented { display: inline-flex; border: 1px solid var(--line-2); border-radius: 0.6rem; overflow: hidden; background: var(--surface); }
+.segmented { display: inline-flex; border: 1px solid var(--line-2); border-radius: 0.6rem; overflow: hidden; background: var(--surface); flex-wrap: wrap; max-width: 100%; }
 .segmented button, .segmented a { flex: 1 1 auto; border: 0; background: none; padding: 0.45rem 0.85rem; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .segmented > * + * { border-left: 1px solid var(--line-2) !important; }
 .segmented [aria-pressed="true"], .segmented [aria-current="page"] { background: var(--accent); color: var(--on-accent); }
 
 /* Forms */
-.field { display: grid; gap: 0.3rem; align-content: start; }
+.field { display: grid; gap: 0.3rem; min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .field > label, .label { font-weight: 600; font-size: 0.875rem; color: var(--ink-2); }
 .hint { font-size: 0.8125rem; color: var(--ink-3); }
 .input, select.input, textarea.input {
     width: 100%; font: inherit; color: var(--ink); background: var(--surface);
     border: 1px solid var(--line-2); border-radius: 0.55rem; padding: 0.5rem 0.7rem; min-height: 2.5rem;
 }
+input[type="date"].input, input[type="datetime-local"].input { padding-inline: 0.5rem; }
 textarea.input { min-height: 5rem; resize: vertical; }
 .input:focus { outline: 3px solid var(--focus-ring); border-color: var(--focus); }
 .input.invalid, .invalid .input { border-color: var(--busy); }
@@ -290,11 +302,14 @@ details.more > summary { cursor: pointer; font-weight: 600; color: var(--link); 
 .badge-busy { background: var(--busy-bg); color: var(--busy); }
 
 /* Tables */
-.table-wrap { overflow-x: auto; }
+/* Positioned, so that text for screen readers inside it cannot make the page wider. */
+.table-wrap { overflow-x: auto; position: relative; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .table th { text-align: left; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); font-weight: 650; padding: 0.65rem 1rem; background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .table td { padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table tr:last-child td { border-bottom: 0; }
+/* A table that does not scroll breaks a long word, such as an email address. */
+:not(.table-wrap) > .table td { overflow-wrap: anywhere; }
 .table tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; color: var(--ink-2); font-weight: 600; background: none; border-bottom: 1px solid var(--line); }
 .table tr:last-child th { border-bottom: 0; }
 .table-compact td, .table-compact th { padding: 0.45rem 0.6rem; vertical-align: middle; }

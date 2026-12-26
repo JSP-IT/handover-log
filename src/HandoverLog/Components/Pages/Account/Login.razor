@@ -96,7 +96,7 @@
         {
             return;
         }
-        if (Suite.LocalLogin && !await Accounts.AnyUsersAsync())
+        if (Suite.LocalLogin && await Accounts.SetupStateAsync(Suite.Isolated) != SetupState.Done)
         {
             Navigation.NavigateTo("/setup");
         }

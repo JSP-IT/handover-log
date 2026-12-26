@@ -6,10 +6,23 @@
 <a class="skip-link" href="@SkipHref">@T["nav.skip"]</a>
 <header class="topbar">
     <div class="topbar-inner">
+        @* The way back to the suite is always first, at every width, never only in the menu. *@
+        @if (Suite.SuiteUrl.Length > 0)
+        {
+            <a class="suite-link" href="@(Suite.SuiteUrl + "/")" aria-label="@T["sso.suite_link"]">
+                <span aria-hidden="true">←</span>
+                <span class="suite-link-full">@T["sso.suite_link"]</span>
+                <span class="suite-link-short">@T["sso.suite_link_short"]</span>
+            </a>
+        }
         <a class="brand" href="/">
             <img src="favicon.svg" alt="" />
             <span>@T["app.name"]<small>@OrganizationName</small></span>
         </a>
+        @if (Suite.Isolated)
+        {
+            <AuthorizeView Roles="Admin" Context="admin"><span class="isolated-badge">@T["isolated.badge"]</span></AuthorizeView>
+        }
         <AuthorizeView>
             <Authorized>
                 <nav class="nav" aria-label="@T["nav.main"]">
@@ -21,7 +34,6 @@
                 <div class="nav-right">
                     @if (Suite.SuiteUrl.Length > 0)
                     {
-                        <a class="suite-link" href="@(Suite.SuiteUrl + "/")">@T["sso.suite_link"]</a>
                         <SectionOutlet SectionName="@SuiteBar.BellSection" />
                     }
                     <LanguageSwitch />
@@ -43,7 +55,7 @@
                         </details>
                     }
                     <details class="menu">
-                        <summary>@context.User.Identity?.Name</summary>
+                        <summary><span class="user-name" title="@context.User.Identity?.Name">@context.User.Identity?.Name</span></summary>
                         <div class="menu-list">
                             <a href="/account">@T["nav.account"]</a>
                             <hr />
@@ -74,10 +86,6 @@
                             <NavLink href="/admin/audit">@T["nav.audit"]</NavLink>
                         }
                         <NavLink href="/account">@T["nav.account"]</NavLink>
-                        @if (Suite.SuiteUrl.Length > 0)
-                        {
-                            <a href="@(Suite.SuiteUrl + "/")">@T["sso.suite_link"]</a>
-                        }
                         <form method="post" action="/logout">
                             <AntiforgeryToken />
                             <button type="submit">@T["nav.sign_out"] (@context.User.Identity?.Name)</button>

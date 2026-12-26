@@ -3,6 +3,7 @@
 @using HandoverLog.Integration
 @inject IntegrationService Service
 @inject SettingsService SettingsService
+@inject SuiteSettings Suite
 
 <PageTitle>@T["nav.integrations"] – @T["app.name"]</PageTitle>
 
@@ -103,6 +104,10 @@
             <div class="card-head">
                 <h2 id="hooks-title">@T["integration.webhooks"]</h2>
             </div>
+            @if (Suite.Isolated)
+            {
+                <div class="card-body"><div class="alert alert-info" role="note">@T["isolated.webhooks"]</div></div>
+            }
             @if (endpoints.Count == 0)
             {
                 <p class="card-body muted">@T["integration.webhooks_none"]</p>
@@ -122,7 +127,7 @@
                                         <div class="small muted">@endpoint.Description</div>
                                     }
                                 </div>
-                                <span class="badge @(endpoint.IsEnabled ? "badge-ok" : "")">@(endpoint.IsEnabled ? T["integration.on"] : T["integration.off"])</span>
+                                <span class="badge @(endpoint.IsEnabled && !Suite.Isolated ? "badge-ok" : "")">@(endpoint.IsEnabled && !Suite.Isolated ? T["integration.on"] : T["integration.off"])</span>
                             </div>
                             <p class="small">@EventsText(endpoint)</p>
                             <p class="small muted">
@@ -133,10 +138,13 @@
                                 }
                             </p>
                             <div class="row">
-                                <button type="button" class="btn btn-secondary btn-sm" @onclick="() => Edit(endpoint)">@T["app.edit"]</button>
+                                @if (!Suite.Isolated)
+                                {
+                                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => Edit(endpoint)">@T["app.edit"]</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" disabled="@(!endpoint.IsEnabled)" @onclick="() => TestAsync(endpoint)">@T["integration.send_test"]</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => RotateAsync(endpoint)">@T["integration.new_secret"]</button>
+                                }
                                 <button type="button" class="btn btn-secondary btn-sm" @onclick="() => ShowLogAsync(endpoint)">@T["integration.log"]</button>
-                                <button type="button" class="btn btn-secondary btn-sm" disabled="@(!endpoint.IsEnabled)" @onclick="() => TestAsync(endpoint)">@T["integration.send_test"]</button>
-                                <button type="button" class="btn btn-secondary btn-sm" @onclick="() => RotateAsync(endpoint)">@T["integration.new_secret"]</button>
                                 <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeleteAsync(endpoint)">@T["app.delete"]</button>
                             </div>
                             @if (confirmDelete == endpoint.Id)
@@ -155,41 +163,44 @@
                     }
                 </ul>
             }
-            <form class="card-body stack-sm" @onsubmit="SaveEndpointAsync">
-                <h3>@(editing is null ? T["integration.new_webhook"] : T["integration.edit_webhook"])</h3>
-                <div class="field">
-                    <label for="w-url">@T["integration.url"]</label>
-                    <input id="w-url" class="input" type="url" maxlength="500" placeholder="https://" @bind="url" />
-                    <span class="hint">@T["integration.url_hint"]</span>
-                </div>
-                <div class="field">
-                    <label for="w-description">@T["integration.description"]</label>
-                    <input id="w-description" class="input" maxlength="200" @bind="description" />
-                </div>
-                <fieldset>
-                    <legend>@T["integration.events"]</legend>
-                    <div class="chips">
-                        @foreach (var type in EventTypes.All)
-                        {
-                            <label class="chip">
-                                <input type="checkbox" checked="@chosen.Contains(type)" @onchange="e => Toggle(type, e.Value is true)" />
-                                @EventName(type)
-                            </label>
-                        }
+            @if (!Suite.Isolated)
+            {
+                <form class="card-body stack-sm" @onsubmit="SaveEndpointAsync">
+                    <h3>@(editing is null ? T["integration.new_webhook"] : T["integration.edit_webhook"])</h3>
+                    <div class="field">
+                        <label for="w-url">@T["integration.url"]</label>
+                        <input id="w-url" class="input" type="url" maxlength="500" placeholder="https://" @bind="url" />
+                        <span class="hint">@T["integration.url_hint"]</span>
                     </div>
-                </fieldset>
-                @if (editing is not null)
-                {
-                    <label class="check"><input type="checkbox" @bind="enabled" /> @T["integration.enabled"]</label>
-                }
-                <div class="form-actions">
-                    <button type="submit" class="btn btn-primary">@(editing is null ? T["integration.add_webhook"] : T["app.save"])</button>
+                    <div class="field">
+                        <label for="w-description">@T["integration.description"]</label>
+                        <input id="w-description" class="input" maxlength="200" @bind="description" />
+                    </div>
+                    <fieldset>
+                        <legend>@T["integration.events"]</legend>
+                        <div class="chips">
+                            @foreach (var type in EventTypes.All)
+                            {
+                                <label class="chip">
+                                    <input type="checkbox" checked="@chosen.Contains(type)" @onchange="e => Toggle(type, e.Value is true)" />
+                                    @EventName(type)
+                                </label>
+                            }
+                        </div>
+                    </fieldset>
                     @if (editing is not null)
                     {
-                        <button type="button" class="btn btn-secondary" @onclick="ClearForm">@T["app.cancel"]</button>
+                        <label class="check"><input type="checkbox" @bind="enabled" /> @T["integration.enabled"]</label>
                     }
-                </div>
-            </form>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">@(editing is null ? T["integration.add_webhook"] : T["app.save"])</button>
+                        @if (editing is not null)
+                        {
+                            <button type="button" class="btn btn-secondary" @onclick="ClearForm">@T["app.cancel"]</button>
+                        }
+                    </div>
+                </form>
+            }
         </section>
 
         @if (logOf is not null)

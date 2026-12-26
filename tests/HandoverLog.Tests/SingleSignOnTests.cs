@@ -563,8 +563,12 @@ public sealed partial class SingleSignOnTests(SsoOnlyFixture fixture) : IClassFi
         Assert.Contains("Users come from single sign-on.", users, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(new Uri("/admin/users/new", UriKind.Relative))).StatusCode);
 
-        // The header links back to the suite.
-        Assert.Contains("href=\"http://suite.example.test/\"", users, StringComparison.Ordinal);
+        // The header links back to the suite, before the app's name and only once: it is not hidden in a menu.
+        var header = users[users.IndexOf("<header class=\"topbar\"", StringComparison.Ordinal)..users.IndexOf("</header>", StringComparison.Ordinal)];
+        const string Link = "<a class=\"suite-link\" href=\"http://suite.example.test/\" aria-label=\"JSP-IT Business Suite\">";
+        Assert.Contains(Link, header, StringComparison.Ordinal);
+        Assert.True(header.IndexOf(Link, StringComparison.Ordinal) < header.IndexOf("class=\"brand\"", StringComparison.Ordinal));
+        Assert.Equal(2, users.Split("href=\"http://suite.example.test/\"").Length);
     }
 
     [Fact]

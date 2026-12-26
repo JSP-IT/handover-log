@@ -69,7 +69,7 @@ public sealed partial class LocalizationTests
     }
 
     // Literal keys such as T["nav.history"] or Text.Get(language, "email.footer").
-    [GeneratedRegex("""(?:T\[|T\(|Text\.(?:Get|Format)\([a-zA-Z.]+, )"((?:app|nav|error|handover|handovers|history|followup|followups|followup_status|status|priority|template|team|report|email|account|admin|login|setup|password|user|language|sso|suite|audit|integration|inbox|section|activity|amendment|ack|equipment)\.[a-zA-Z_.]+)"[,\]\)]""")]
+    [GeneratedRegex("""(?:T\[|T\(|Text\.(?:Get|Format)\([a-zA-Z.]+, )"((?:app|nav|error|handover|handovers|history|followup|followups|followup_status|status|priority|template|team|report|email|account|admin|login|setup|password|user|language|sso|isolated|suite|audit|integration|inbox|section|activity|amendment|ack|equipment)\.[a-zA-Z_.]+)"[,\]\)]""")]
     private static partial Regex KeyPattern();
 
     // Refusals: new HandoverException("key") and the keys given to the validation helpers.

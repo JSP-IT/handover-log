@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using HandoverLog.Data;
 using HandoverLog.Domain;
+using HandoverLog.Handovers;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -135,7 +137,7 @@ public sealed class AccountService(IDbContextFactory<HandoverDbContext> dbFactor
         var stamp = principal.FindFirstValue(StampClaim);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
-        return user is { IsActive: true } && user.SecurityStamp == stamp ? user : null;
+        return user is { IsActive: true } && user.SecurityStamp == stamp && !await Suite.BackchannelLogout.HasEndedAsync(db, principal, ct) ? user : null;
     }
 
     public async Task<User?> GetAsync(int id, CancellationToken ct = default)
@@ -144,35 +146,56 @@ public sealed class AccountService(IDbContextFactory<HandoverDbContext> dbFactor
         return await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
     }
 
-    public async Task<bool> AnyUsersAsync(CancellationToken ct = default)
+    /// <summary>Whether the page that creates the first administrator is open, and whether it asks for the <see cref="SetupCode"/>.</summary>
+    public async Task<SetupState> SetupStateAsync(bool isolated, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.Users.AnyAsync(ct);
+        return await SetupStateAsync(db, isolated, ct);
     }
 
-    /// <summary>Creates the first administrator. Returns null if an account already exists.</summary>
-    public async Task<User?> CreateFirstAdminAsync(string name, string email, string password, string locale, CancellationToken ct = default)
+    /// <summary>
+    /// Creates the first administrator. In isolated mode, when everybody has used single sign-on, gives a person who has the
+    /// email address a password and the administrator's role instead; that needs the right setup code. Returns null when the
+    /// setup is closed or the code is missing.
+    /// </summary>
+    public async Task<User?> CreateFirstAdminAsync(string name, string email, string password, string locale, bool isolated, bool codeGiven,
+        CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (await db.Users.AnyAsync(ct))
+        var state = await SetupStateAsync(db, isolated, ct);
+        if (state == SetupState.Done || (state == SetupState.Code && !codeGiven))
         {
             return null;
         }
-        var user = new User
+        email = NormalizeEmail(email);
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
+        if (user is { IsDemo: true })
         {
-            Name = name.Trim(),
-            Email = NormalizeEmail(email),
-            Role = UserRole.Admin,
-            Locale = Localization.Text.Normalize(locale),
-            LastLoginUtc = time.GetUtcNow().UtcDateTime,
-        };
+            // A fictitious person of the example data is nobody's account.
+            return null;
+        }
+        if (user is null)
+        {
+            user = new User { Name = name.Trim(), Email = email, Locale = Localization.Text.Normalize(locale) };
+            db.Users.Add(user);
+        }
+        (user.Role, user.IsActive, user.LastLoginUtc) = (UserRole.Admin, true, time.GetUtcNow().UtcDateTime);
         SetPassword(user, password);
-        db.Users.Add(user);
         await db.SaveChangesAsync(ct);
+        if (state == SetupState.Code)
+        {
+            Audit.Add(db, Actor.For(user), time.GetUtcNow().UtcDateTime, AuditActions.UserSaved, target: $"user:{user.Id.ToString(CultureInfo.InvariantCulture)}");
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
         return user;
     }
+
+    private static async Task<SetupState> SetupStateAsync(HandoverDbContext db, bool isolated, CancellationToken ct) =>
+        !await db.Users.AnyAsync(ct) ? SetupState.First
+        : isolated && !await db.Users.AnyAsync(u => u.Role == UserRole.Admin && u.IsActive && !u.IsDemo && u.PasswordHash != "", ct) ? SetupState.Code
+        : SetupState.Done;
 
     /// <summary>Changes the password if the current one is right. Ends the user's other sessions.</summary>
     public async Task<User?> ChangePasswordAsync(int userId, string current, string next, CancellationToken ct = default)

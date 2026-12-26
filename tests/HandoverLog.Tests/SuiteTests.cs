@@ -43,12 +43,13 @@ public sealed class SuiteFeedTests : IAsyncLifetime
         var followUps = (await app.LoadAsync(handover.Id)).FollowUps.OrderBy(f => f.SortOrder).Select(f => f.Id).ToList();
         var link = $"{Url}/handovers/{handover.Id}";
 
-        // The follow-up due today comes first as an all-day item, then the handover submitted at 08:00 Helsinki time.
+        // The follow-up due today comes first, then the handover that waits for Ben: both are all-day items of the day.
         var feed = await FeedAsync(ben);
-        Assert.Equal([$"followup:{followUps[0]}", $"handover:{handover.Id}:submitted"], feed.Select(i => i.Id));
+        Assert.Equal([$"followup:{followUps[0]}", $"handover:{handover.Id}"], feed.Select(i => i.Id));
+        Assert.All(feed, i => Assert.True(i.Mine));
         Assert.Equal(("agenda", "2027-03-22T00:00:00+02:00", true, "Follow-up due: Check the door seal", "Warehouse · Night shift", "warning", link),
             (feed[0].Kind, feed[0].Time, feed[0].AllDay, feed[0].Title, feed[0].Detail, feed[0].Tone, feed[0].Url));
-        Assert.Equal(("activity", "2027-03-22T08:00:00+02:00", false, "Handover to acknowledge: Night shift", "Warehouse", "warning", link),
+        Assert.Equal(("agenda", "2027-03-22T00:00:00+02:00", true, "Handover to acknowledge: Night shift", "Warehouse", "warning", link),
             (feed[1].Kind, feed[1].Time, feed[1].AllDay, feed[1].Title, feed[1].Detail, feed[1].Tone, feed[1].Url));
         Assert.Equal("Kuitattava vuoronvaihto: Night shift", (await FeedAsync(ben, language: "fi"))[1].Title);
 
@@ -63,30 +64,35 @@ public sealed class SuiteFeedTests : IAsyncLifetime
         var acknowledged = Assert.Single(await FeedAsync(anna));
         Assert.Equal(($"handover:{handover.Id}:acknowledged", "2027-03-22T09:00:00+02:00", "Your handover was acknowledged: Night shift", "Acknowledged by Ben", "good"),
             (acknowledged.Id, acknowledged.Time, acknowledged.Title, acknowledged.Detail, acknowledged.Tone));
-        Assert.Equal("neutral", (await FeedAsync(ben))[1].Tone);
+        Assert.True(acknowledged.Mine);
+        // For the person who acknowledged it, it is something that happened at 08:00.
+        var done = (await FeedAsync(ben))[1];
+        Assert.Equal(($"handover:{handover.Id}:submitted", "activity", "2027-03-22T08:00:00+02:00", "Handover received: Night shift", "neutral", true),
+            (done.Id, done.Kind, done.Time, done.Title, done.Tone, done.Mine));
 
         // An amendment shows to the person who acknowledged the handover until they acknowledge it too.
         app.Time.Advance(TimeSpan.FromHours(1));
         var amendment = await app.Handovers.AmendAsync(As(anna), handover.Id, "Pallet count corrected", "There were two damaged pallets.");
         var amended = (await FeedAsync(ben)).Single(i => i.Id == $"amendment:{amendment.Id}");
-        Assert.Equal(("Amendment to acknowledge: Night shift", "Pallet count corrected", "warning", "2027-03-22T10:00:00+02:00"),
-            (amended.Title, amended.Detail, amended.Tone, amended.Time));
+        Assert.Equal(("Amendment to acknowledge: Night shift", "Pallet count corrected", "warning", "agenda", "2027-03-22T00:00:00+02:00"),
+            (amended.Title, amended.Detail, amended.Tone, amended.Kind, amended.Time));
         await app.Handovers.AcknowledgeAmendmentAsync(As(ben), amendment.Id);
-        Assert.Equal("neutral", (await FeedAsync(ben)).Single(i => i.Id == $"amendment:{amendment.Id}").Tone);
+        var read = (await FeedAsync(ben)).Single(i => i.Id == $"amendment:{amendment.Id}");
+        Assert.Equal(("activity", "Handover amended: Night shift", "neutral", "2027-03-22T10:00:00+02:00"), (read.Kind, read.Title, read.Tone, read.Time));
 
         // The agenda has the dated open follow-ups of the range, with the same ids as the feed.
-        var agenda = await SuiteAgenda.ItemsAsync(As(ben), Monday.AddDays(-7), Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, default);
+        var agenda = await SuiteAgenda.ItemsAsync(As(ben), Monday.AddDays(-7), Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, false, default);
         Assert.Equal([$"followup:{followUps[1]}", $"followup:{followUps[0]}", $"followup:{followUps[2]}"], agenda.Select(i => i.Id));
         Assert.Equal(["danger", "warning", "neutral"], agenda.Select(i => i.Tone));
         Assert.Equal(["2027-03-21T00:00:00+02:00", "2027-03-22T00:00:00+02:00", "2027-03-25T00:00:00+02:00"], agenda.Select(i => i.Time));
 
         // A completed follow-up leaves the agenda; across the change to summer time the offset follows the day.
         await app.Handovers.CompleteFollowUpAsync(As(ben), followUps[0], null);
-        var later = await SuiteAgenda.ItemsAsync(As(ben), Monday, Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, default);
+        var later = await SuiteAgenda.ItemsAsync(As(ben), Monday, Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, false, default);
         Assert.Equal([$"followup:{followUps[2]}"], later.Select(i => i.Id));
         await app.Handovers.ReassignFollowUpAsync(As(ben), followUps[2], ben.Id, Monday.AddDays(7));
         Assert.Equal("2027-03-29T00:00:00+03:00",
-            (await SuiteAgenda.ItemsAsync(As(ben), Monday, Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, default)).Single().Time);
+            (await SuiteAgenda.ItemsAsync(As(ben), Monday, Monday.AddDays(7), app.Settings.Clock, app.Db, "en", Url, false, default)).Single().Time);
     }
 
     [Theory]
@@ -99,6 +105,169 @@ public sealed class SuiteFeedTests : IAsyncLifetime
     [InlineData("2027-03-22", "2027-03-23", "Mars/Olympus", false)]
     public void The_agenda_range_is_checked(string? from, string? to, string? tz, bool valid) =>
         Assert.Equal(valid, SuiteAgenda.TryGetRange(from, to, tz, app.Settings.Clock, app.Time, out _, out _, out _, out _));
+}
+
+/// <summary>
+/// The dashboard's "Today" shows the same as the app: the start page, the numbers of the summary and the agenda with
+/// <c>scope=all</c> come from one rule.
+/// </summary>
+public sealed class SuiteTodayTests : IAsyncLifetime
+{
+    private const string Url = "https://handovers.example.com";
+    private TestApp app = null!;
+
+    public async ValueTask InitializeAsync() => app = await CreateAsync();
+
+    public ValueTask DisposeAsync() => app.DisposeAsync();
+
+    /// <summary>The range that the dashboard's Today asks for: from 84 days back to 7 days ahead.</summary>
+    private Task<List<FeedItem>> TodayAsync(User user, bool all = true, string language = "en")
+    {
+        var today = app.Settings.Clock.Today;
+        return SuiteAgenda.ItemsAsync(As(user), today.AddDays(-84), today.AddDays(7), app.Settings.Clock, app.Db, language, Url, all, default);
+    }
+
+    private Task<List<FeedItem>> FeedAsync(User user) =>
+        SuiteFeed.ItemsAsync(As(user), app.Settings.Clock.Today, app.Settings.Clock, app.Db, "en", Url, default);
+
+    /// <summary>The start page, the numbers and Today agree about what waits for the person now.</summary>
+    private async Task<SummaryCounts> AgreeAsync(User user)
+    {
+        var today = app.Settings.Clock.Today;
+        var inbox = await app.Handovers.InboxAsync(As(user));
+        var counts = await SuiteSummary.CountAsync(As(user), app.Db, app.Settings, default);
+        var items = await TodayAsync(user);
+        Assert.All(items, i => Assert.Equal(("agenda", true, true), (i.Kind, i.AllDay, i.Mine)));
+        Assert.Equal(items.Count, items.Select(i => i.Id).Distinct().Count());
+
+        var waiting = items.Where(i => !i.Id.StartsWith("followup:", StringComparison.Ordinal)).ToList();
+        Assert.All(waiting, i => Assert.Equal("warning", i.Tone));
+        Assert.Equal(counts.ToAcknowledge, waiting.Count);
+        Assert.Equal(inbox.ToAcknowledge.Select(h => $"handover:{h.Id}").Concat(inbox.AmendmentsToAcknowledge.Select(a => $"amendment:{a.Id}")).Order(StringComparer.Ordinal),
+            waiting.Select(i => i.Id).Order(StringComparer.Ordinal));
+
+        Assert.Equal(counts.MyFollowUps, inbox.MyFollowUps.Count);
+        var overdue = items.Where(i => i.Tone == "danger").ToList();
+        Assert.Equal(counts.Overdue, overdue.Count);
+        Assert.Equal(inbox.MyFollowUps.Where(f => f.DueDate < today).Select(f => $"followup:{f.Id}").Order(StringComparer.Ordinal),
+            overdue.Select(i => i.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(inbox.MyFollowUps.Count(f => f.DueDate == today),
+            items.Count(i => i.Tone == "warning" && i.Id.StartsWith("followup:", StringComparison.Ordinal)));
+        return counts;
+    }
+
+    [Theory]
+    [InlineData(UserRole.Employee)]
+    [InlineData(UserRole.Supervisor)]
+    [InlineData(UserRole.Admin)]
+    public async Task A_handover_waits_in_Today_until_it_is_acknowledged(UserRole role)
+    {
+        var team = await app.TeamAsync("Warehouse");
+        var anna = await app.UserAsync("Anna", UserRole.Employee, team);
+        var ben = await app.UserAsync("Ben", role, team);
+        var handover = await app.SubmittedAsync(anna, team);
+
+        // On the day it came, it is in the day's feed once, not also as an activity.
+        Assert.Equal($"handover:{handover.Id}", Assert.Single(await FeedAsync(ben)).Id);
+
+        app.Time.Advance(TimeSpan.FromDays(3));
+        Assert.Empty(await FeedAsync(ben));
+        var item = Assert.Single(await TodayAsync(ben));
+        Assert.Equal(new FeedItem($"handover:{handover.Id}", "agenda", "2027-03-22T00:00:00+02:00", null, true, "Handover to acknowledge: Night shift",
+            "Warehouse", "warning", $"{Url}/handovers/{handover.Id}", Mine: true), item);
+        Assert.Equal("Kuitattava vuoronvaihto: Night shift", Assert.Single(await TodayAsync(ben, language: "fi")).Title);
+        Assert.Equal(1, (await AgreeAsync(ben)).ToAcknowledge);
+        // The calendar subscription asks without the scope and stays as it was.
+        Assert.Empty(await TodayAsync(ben, all: false));
+
+        await app.Handovers.AcknowledgeAsync(As(ben), handover.Id, null, null);
+        Assert.Empty(await TodayAsync(ben));
+        Assert.Equal(0, (await AgreeAsync(ben)).ToAcknowledge);
+
+        // An amendment waits in the same way, and the number counts it, as the start page does.
+        var amendment = await app.Handovers.AmendAsync(As(anna), handover.Id, "Pallet count corrected", "There were two damaged pallets.");
+        app.Time.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(($"amendment:{amendment.Id}", "2027-03-25T00:00:00+02:00", "warning"),
+            (await TodayAsync(ben)).Select(i => (i.Id, i.Time, i.Tone)).Single());
+        Assert.Equal(1, (await AgreeAsync(ben)).ToAcknowledge);
+        await app.Handovers.AcknowledgeAmendmentAsync(As(ben), amendment.Id);
+        Assert.Empty(await TodayAsync(ben));
+        Assert.Equal(0, (await AgreeAsync(ben)).ToAcknowledge);
+    }
+
+    [Theory]
+    [InlineData(UserRole.Employee)]
+    [InlineData(UserRole.Supervisor)]
+    [InlineData(UserRole.Admin)]
+    public async Task The_numbers_and_the_start_page_equal_the_items_of_Today_for_every_role(UserRole role)
+    {
+        var team = await app.TeamAsync("Warehouse");
+        var other = await app.TeamAsync("Reception");
+        var anna = await app.UserAsync("Anna", UserRole.Employee, team, other);
+        var ben = await app.UserAsync("Ben", role, team);
+        var carl = await app.UserAsync("Carl", UserRole.Employee, team, other);
+
+        var form = app.Form(team, "Night shift", ben.Id);
+        form.FollowUps[0].DueDate = Monday;
+        form.FollowUps.Add(new FollowUpForm { Title = "Order labels", AssigneeId = ben.Id, DueDate = Monday.AddDays(-1) });
+        form.FollowUps.Add(new FollowUpForm { Title = "Count the pallets", AssigneeId = ben.Id, DueDate = Monday.AddDays(-20) });
+        form.FollowUps.Add(new FollowUpForm { Title = "Clean the dock", AssigneeId = ben.Id, DueDate = Monday.AddDays(3) });
+        form.FollowUps.Add(new FollowUpForm { Title = "Not dated", AssigneeId = ben.Id });
+        form.FollowUps.Add(new FollowUpForm { Title = "Carl's own", AssigneeId = carl.Id, DueDate = Monday.AddDays(-1) });
+        form.FollowUps.Add(new FollowUpForm { Title = "Nobody's yet", DueDate = Monday.AddDays(-1) });
+        await app.Handovers.CreateAsync(As(anna), form, submit: true);
+        // What does not wait for Ben: another recipient's, another team's, a draft and his own handover.
+        var toCarl = app.Form(team, "For Carl only");
+        toCarl.RecipientId = carl.Id;
+        await app.Handovers.CreateAsync(As(anna), toCarl, submit: true);
+        await app.SubmittedAsync(anna, other, "Another team's");
+        await app.Handovers.CreateAsync(As(anna), app.Form(team, "Anna's draft"), submit: false);
+        await app.SubmittedAsync(ben, team, "Ben's own");
+        var toBen = app.Form(team, "For Ben only");
+        toBen.RecipientId = ben.Id;
+        await app.Handovers.CreateAsync(As(anna), toBen, submit: true);
+
+        Assert.Equal(new SummaryCounts(2, 5, 2, 0), await AgreeAsync(ben));
+        await AgreeAsync(anna);
+        await AgreeAsync(carl);
+        Assert.Equal(
+            ["Follow-up due: Check the door seal", "Follow-up due: Clean the dock", "Follow-up due: Count the pallets", "Follow-up due: Order labels",
+                "Handover to acknowledge: For Ben only", "Handover to acknowledge: Night shift"],
+            (await TodayAsync(ben)).Select(i => i.Title).Order(StringComparer.Ordinal));
+
+        // The day after, the follow-up of Monday is overdue; a completed one is gone from the number and from Today.
+        app.Time.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(3, (await AgreeAsync(ben)).Overdue);
+        var labels = (await app.Handovers.InboxAsync(As(ben))).MyFollowUps.Single(f => f.Title == "Order labels");
+        await app.Handovers.CompleteFollowUpAsync(As(ben), labels.Id, null);
+        Assert.Equal(2, (await AgreeAsync(ben)).Overdue);
+        Assert.DoesNotContain(await TodayAsync(ben), i => i.Id == $"followup:{labels.Id}");
+
+        // Without the scope only the dated follow-ups, as before.
+        Assert.All(await TodayAsync(ben, all: false), i => Assert.StartsWith("followup:", i.Id, StringComparison.Ordinal));
+        Assert.Equal(3, (await TodayAsync(ben, all: false)).Count);
+    }
+
+    [Fact]
+    public async Task What_the_person_can_no_longer_open_is_not_in_Today_or_in_the_numbers()
+    {
+        var team = await app.TeamAsync("Warehouse");
+        var anna = await app.UserAsync("Anna", UserRole.Employee, team);
+        var ben = await app.UserAsync("Ben", UserRole.Employee, team);
+        var form = app.Form(team, "Night shift", ben.Id);
+        form.RecipientId = ben.Id;
+        form.FollowUps[0].DueDate = Monday.AddDays(-1);
+        await app.Handovers.CreateAsync(As(anna), form, submit: true);
+        Assert.Equal(new SummaryCounts(1, 1, 1, 0), await AgreeAsync(ben));
+
+        await using (var db = await app.Db.CreateDbContextAsync())
+        {
+            await db.TeamMembers.Where(m => m.UserId == ben.Id).ExecuteDeleteAsync();
+        }
+        Assert.Equal(new SummaryCounts(0, 0, 0, 0), await AgreeAsync(ben));
+        Assert.Empty(await TodayAsync(ben));
+        Assert.Empty(await FeedAsync(ben));
+    }
 }
 
 /// <summary>The demo data of the suite, on the application's services.</summary>
@@ -677,6 +846,23 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         var items = demo.GetProperty("items").GetInt32();
         Assert.Equal(items, (await (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path, Token())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("demo").GetProperty("items").GetInt32());
 
+        // Equipment Checkout's example data links to the evening shift handover about the tablet.
+        foreach (var (language, title) in new[] { ("fi", "Iltavuoron vaihto"), ("en", "Evening shift handover") })
+        {
+            var posted = await (await SendAsync(app, HttpMethod.Post, SuiteDemo.Path + "?tz=Europe/Helsinki", Token(), language: language)).Content.ReadFromJsonAsync<JsonElement>();
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<HandoverDbContext>>().CreateDbContextAsync();
+            var evening = await db.Handovers.SingleAsync(h => h.IsDemo && h.Title == title);
+            Assert.Equal(HandoverStatus.Acknowledged, evening.Status);
+            Assert.Contains("DEMO-TB-02", evening.Summary, StringComparison.Ordinal);
+            // The damage was reported at 21.40, right after the handover was submitted.
+            var submitted = TimeZoneInfo.ConvertTimeFromUtc(evening.SubmittedUtc!.Value, TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki"));
+            Assert.Equal(new TimeOnly(21, 35), TimeOnly.FromDateTime(submitted));
+            var records = posted.GetProperty("demo").GetProperty("records");
+            Assert.Equal($"{FakeOidcProvider.PublicUrl}/handovers/{evening.Id}", records.GetProperty("handover-evening").GetString());
+            var read = await (await SendAsync(app, HttpMethod.Get, SuiteDemo.Path, employee)).Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(records.GetRawText(), read.GetProperty("demo").GetProperty("records").GetRawText());
+        }
+
         // The administrator who pressed the button sees their own part of it on the dashboard.
         var summary = await (await SendAsync(app, HttpMethod.Get, SuiteSummary.Path, Token())).Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(summary.GetProperty("items")[0].GetProperty("value").GetInt32() >= 1);
@@ -718,7 +904,19 @@ public sealed class SuiteEndpointTests : IAsyncDisposable
         {
             Assert.StartsWith("followup:", i.GetProperty("id").GetString(), StringComparison.Ordinal);
             Assert.True(i.GetProperty("allDay").GetBoolean());
+            Assert.True(i.GetProperty("mine").GetBoolean());
         });
+
+        // With scope=all also what waits for an acknowledgement, as many as in the summary; another value is ignored.
+        var range = $"{SuiteAgenda.Path}?from={today.AddDays(-84):yyyy-MM-dd}&to={today.AddDays(7):yyyy-MM-dd}&tz=Europe/Helsinki";
+        var all = await (await SendAsync(app, HttpMethod.Get, range + "&scope=all", oliver)).Content.ReadFromJsonAsync<JsonElement>();
+        var waiting = all.GetProperty("items").EnumerateArray().Where(i => !i.GetProperty("id").GetString()!.StartsWith("followup:", StringComparison.Ordinal)).ToList();
+        var summary = await (await SendAsync(app, HttpMethod.Get, SuiteSummary.Path, oliver)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEmpty(waiting);
+        Assert.Equal(summary.GetProperty("items")[0].GetProperty("value").GetInt32(), waiting.Count);
+        Assert.All(waiting, i => Assert.Equal(("warning", true), (i.GetProperty("tone").GetString(), i.GetProperty("mine").GetBoolean())));
+        var unknown = await (await SendAsync(app, HttpMethod.Get, range + "&scope=team", oliver)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.All(unknown.GetProperty("items").EnumerateArray(), i => Assert.StartsWith("followup:", i.GetProperty("id").GetString(), StringComparison.Ordinal));
     }
 
     [Fact]

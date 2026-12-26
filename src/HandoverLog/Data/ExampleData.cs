@@ -29,6 +29,18 @@ internal static class ExampleData
 
     public static readonly IReadOnlyList<ExamplePerson> People = [Supervisor, Eeva, Mikko, Olli, Sofia, Leo, Timo];
 
+    /// <summary>
+    /// The handover in which the example data of Equipment Checkout says that the tablet was reported as damaged. Only the
+    /// demo data of the suite has it.
+    /// </summary>
+    private const string EveningFi = "Iltavuoron vaihto";
+    private const string EveningEn = "Evening shift handover";
+
+    /// <summary>The id of the demo handover about the tablet, or null when it is not there.</summary>
+    public static async Task<int?> EveningHandoverIdAsync(HandoverDbContext db, CancellationToken ct) =>
+        await db.Handovers.Where(h => h.IsDemo && (h.Title == EveningFi || h.Title == EveningEn))
+            .OrderBy(h => h.Id).Select(h => (int?)h.Id).FirstOrDefaultAsync(ct);
+
     private sealed record Shift(string FinnishLabel, string EnglishLabel, int StartMinute, int Hours);
 
     private sealed record Content(string Title, string Summary, string[] Notes, (string Text, bool Done)[] Activities,
@@ -209,6 +221,12 @@ internal static class ExampleData
                 [(T("Lämpötilaloki päivitetty", "Temperature log updated"), true), (T("Mittarin paristo vaihdettu", "Thermometer battery replaced"), false)],
                 [(T("Vaihda kylmävaraston lämpömittarin paristo", "Replace the cold storage thermometer battery"), Priority.Normal, 1)], Shift: 2, Area: 1),
         ];
+        // Two days ago in the evening Equipment Checkout got the damage report of the tablet, so that shift is about it.
+        var tablet = new Content(T(EveningFi, EveningEn),
+            T("Lähettämön tabletin DEMO-TB-02 näyttö halkesi yläkulmasta. Tabletti on pois käytöstä, kunnes se on korjattu.", "The screen of the dispatch tablet DEMO-TB-02 cracked in the top corner. The tablet is out of use until it is repaired."),
+            [T("Juha Nieminen huomasi halkeaman ja ilmoitti vauriosta laitelainaamoon. Käytä toista tablettia.", "Juha Nieminen noticed the crack and reported the damage to the equipment desk. Use the other tablet."), T("Kaikki lähetykset lähtivät ajallaan.", "All shipments left on time.")],
+            [(T("Lähetykset kuitattu", "Shipments signed off"), true), (T("Rikkoutunut tabletti erotettu", "Broken tablet set aside"), true)],
+            [(T("Kysy, milloin tabletti DEMO-TB-02 palaa korjauksesta", "Ask when the tablet DEMO-TB-02 is back from repair"), Priority.High, 2)], Priority.High, Shift: 1, Area: 2);
         Content[] facilitiesContent =
         [
             new(T("Päivystys: ilmanvaihdon huolto", "On call: ventilation service"),
@@ -260,7 +278,10 @@ internal static class ExampleData
                 var shift = shifts[s];
                 // Each shift has its own kind of content; the days take turns between them.
                 var candidates = content.Where(x => x.Shift == s).ToArray();
-                var c = candidates[Math.Abs(day) / everyNthDay % candidates.Length];
+                var aboutTablet = isDemo && team == warehouse && day == -2 && s == 1;
+                var c = aboutTablet ? tablet : candidates[Math.Abs(day) / everyNthDay % candidates.Length];
+                // The damage report is from 21.40, so this handover was written a little earlier than the others.
+                var submitted = end.AddMinutes(aboutTablet ? -25 : -5);
                 var turn = authors.Length - 1 - ((ended.Count - 1 - n) % authors.Length);
                 var author = users[authors[turn].Key];
                 var assignee = users[authors[(turn + 1) % authors.Length].Key];
@@ -278,9 +299,9 @@ internal static class ExampleData
                     Status = HandoverStatus.Submitted,
                     Summary = c.Summary,
                     Author = author,
-                    CreatedUtc = end.AddMinutes(-20),
-                    UpdatedUtc = end.AddMinutes(-5),
-                    SubmittedUtc = end.AddMinutes(-5),
+                    CreatedUtc = submitted.AddMinutes(-15),
+                    UpdatedUtc = submitted,
+                    SubmittedUtc = submitted,
                     IsDemo = isDemo,
                 };
                 var notes = 0;

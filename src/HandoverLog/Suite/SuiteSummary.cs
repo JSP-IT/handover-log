@@ -100,9 +100,9 @@ public static class SuiteSummary
     }
 
     /// <summary>
-    /// What waits for the person, as on the start page: handovers they should acknowledge, their own open follow-ups
-    /// and the overdue ones among them (due before today in the organisation's time zone), and their drafts. Only
-    /// follow-ups of submitted handovers of teams the person sees are counted.
+    /// What waits for the person, as on the start page: handovers and amendments they should acknowledge, their own open
+    /// follow-ups and the overdue ones among them (due before today in the organisation's time zone), and their drafts.
+    /// The start page and the agenda with <c>scope=all</c> use the same rule (<see cref="Waiting"/>).
     /// </summary>
     public static async Task<SummaryCounts> CountAsync(Actor actor, IDbContextFactory<HandoverDbContext> dbFactory, SettingsService settings,
         CancellationToken ct)
@@ -114,19 +114,10 @@ public static class SuiteSummary
         var today = settings.Clock.Today;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var memberOf = await db.TeamMembers.Where(m => m.UserId == userId).Select(m => m.TeamId).ToListAsync(ct);
-        var teams = await Access.VisibleTeamsAsync(db, actor, ct);
-
-        var toAcknowledge = await db.Handovers.CountAsync(h => h.Status == HandoverStatus.Submitted && h.AuthorId != userId
-            && (h.RecipientId == userId || (h.RecipientId == null && memberOf.Contains(h.TeamId))), ct);
-
-        var mine = db.FollowUps.Where(f => f.AssigneeId == userId && f.Status == FollowUpStatus.Open && f.Handover.Status != HandoverStatus.Draft);
-        if (teams is not null)
-        {
-            mine = mine.Where(f => teams.Contains(f.Handover.TeamId));
-        }
-        var myFollowUps = await mine.CountAsync(ct);
-        var overdue = await mine.CountAsync(f => f.DueDate != null && f.DueDate < today, ct);
+        var waiting = await Waiting.ForAsync(db, actor, ct);
+        var toAcknowledge = await waiting.Handovers().CountAsync(ct) + await waiting.Amendments().CountAsync(ct);
+        var myFollowUps = await waiting.FollowUps().CountAsync(ct);
+        var overdue = await waiting.FollowUps().CountAsync(f => f.DueDate != null && f.DueDate < today, ct);
         var drafts = await db.Handovers.CountAsync(h => h.Status == HandoverStatus.Draft && h.AuthorId == userId, ct);
         return new SummaryCounts(toAcknowledge, myFollowUps, overdue, drafts);
     }

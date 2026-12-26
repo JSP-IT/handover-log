@@ -47,6 +47,8 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
 
     public DbSet<Settings> Settings => Set<Settings>();
 
+    public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
+
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
@@ -230,6 +232,14 @@ public class HandoverDbContext(DbContextOptions options) : DbContext(options)
             entry.HasIndex(e => e.Utc);
             entry.HasIndex(e => new { e.HandoverId, e.Utc });
             entry.HasOne<User>().WithMany().HasForeignKey(e => e.ActorId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<EndedSession>(ended =>
+        {
+            ended.Property(e => e.SessionId).HasMaxLength(255);
+            ended.Property(e => e.Subject).HasMaxLength(255);
+            ended.HasIndex(e => e.SessionId);
+            ended.HasIndex(e => e.Subject);
         });
 
         modelBuilder.Entity<Settings>(settings =>

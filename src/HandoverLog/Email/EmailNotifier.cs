@@ -41,6 +41,13 @@ public sealed class SmtpTransport(IOptions<EmailOptions> options) : IEmailTransp
     }
 }
 
+/// <summary>The transport of isolated mode: it refuses every message without a connection to a mail server.</summary>
+public sealed class RefusingTransport : IEmailTransport
+{
+    public Task SendAsync(MimeMessage message, CancellationToken ct) =>
+        Task.FromException(new InvalidOperationException("Isolated mode: email is off."));
+}
+
 /// <summary>
 /// Optional email notifications: a submitted handover to its recipient (or, without one, to the members of the
 /// team), an acknowledgement to the author, an amendment to the person who acknowledged the handover, and an assigned

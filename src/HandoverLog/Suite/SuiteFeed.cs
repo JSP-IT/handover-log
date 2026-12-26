@@ -19,7 +19,8 @@ public sealed record FeedItem(
     string Title,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail,
     string Tone,
-    string Url);
+    string Url,
+    bool Mine);
 
 /// <summary>The answer of <c>GET /api/suite/feed</c> (integration contract 1).</summary>
 public sealed record FeedResponse(int Contract, string App, string Date, IReadOnlyList<FeedItem> Items);
@@ -60,10 +61,11 @@ public static class SuiteFeed
         SuiteErrors.Problem(StatusCodes.Status400BadRequest, "validation", Text.Get(language, "error.api_validation"), problem);
 
     /// <summary>
-    /// The person's day, as on the start page. Agenda: their open follow-ups due on the day. Activity, up to now:
-    /// handovers submitted during the day that the person should acknowledge, the person's own handovers that someone
-    /// acknowledged during the day, and amendments added during the day to handovers the person acknowledged. Only
-    /// handovers of teams the person sees.
+    /// The person's day, as on the start page. Agenda: their open follow-ups due on the day, and the handovers and
+    /// amendments that came on the day and still wait for their acknowledgement. Activity, up to now: handovers submitted
+    /// to the person during the day and already acknowledged, the person's own handovers that someone acknowledged during
+    /// the day, and acknowledged amendments added during the day to handovers the person acknowledged. Only handovers of
+    /// teams the person sees.
     /// </summary>
     public static async Task<List<FeedItem>> ItemsAsync(Actor actor, DateOnly day, ZoneClock clock, IDbContextFactory<HandoverDbContext> dbFactory,
         string language, string publicUrl, CancellationToken ct)
@@ -76,13 +78,15 @@ public static class SuiteFeed
         var userId = actor.UserId ?? 0;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var agenda = await AgendaAsync(db, actor, day, day, clock, language, publicUrl, MaxItems, ct);
+        var agenda = await AgendaAsync(db, actor, day, day, clock, language, publicUrl, MaxItems, all: true, ct);
         var teams = await Access.VisibleTeamsAsync(db, actor, ct);
         var memberOf = await db.TeamMembers.Where(m => m.UserId == userId).Select(m => m.TeamId).ToListAsync(ct);
         var visible = Access.Visible(db.Handovers.AsNoTracking(), actor, teams).Include(h => h.Team);
 
+        // What still waits for the person's acknowledgement is in the agenda, not here: nothing is shown twice.
         var submitted = await visible
-            .Where(h => h.SubmittedUtc >= start && h.SubmittedUtc < end && h.SubmittedUtc <= now && h.AuthorId != userId
+            .Where(h => h.Status == HandoverStatus.Acknowledged && h.AuthorId != userId
+                && h.SubmittedUtc >= start && h.SubmittedUtc < end && h.SubmittedUtc <= now
                 && (h.RecipientId == userId || (h.RecipientId == null && memberOf.Contains(h.TeamId))))
             .OrderBy(h => h.SubmittedUtc).ThenBy(h => h.Id).Take(MaxItems).ToListAsync(ct);
         var acknowledged = await visible.Include(h => h.AcknowledgedBy)
@@ -90,7 +94,8 @@ public static class SuiteFeed
                 && h.AcknowledgedUtc <= now)
             .OrderBy(h => h.AcknowledgedUtc).ThenBy(h => h.Id).Take(MaxItems).ToListAsync(ct);
         var amendmentQuery = db.Amendments.AsNoTracking().Include(a => a.Handover).ThenInclude(h => h.Team)
-            .Where(a => a.Handover.AcknowledgedById == userId && a.AuthorId != userId && a.CreatedUtc >= start && a.CreatedUtc < end && a.CreatedUtc <= now);
+            .Where(a => a.Handover.AcknowledgedById == userId && a.AuthorId != userId && a.AcknowledgedUtc != null
+                && a.CreatedUtc >= start && a.CreatedUtc < end && a.CreatedUtc <= now);
         if (teams is not null)
         {
             amendmentQuery = amendmentQuery.Where(a => teams.Contains(a.Handover.TeamId));
@@ -102,17 +107,17 @@ public static class SuiteFeed
 
         var activity = submitted.Select(h => (At: h.SubmittedUtc!.Value, Item: new FeedItem(
                 Id("handover", h.Id, "submitted"), "activity", Rfc3339(h.SubmittedUtc!.Value, clock.Zone), null, false,
-                Limit(Text.Format(language, "suite.feed_submitted", h.Title), MaxTitle), Limit(h.Team.Name, MaxDetail),
-                h.Status == HandoverStatus.Submitted ? "warning" : "neutral", HandoverUrl(publicUrl, h.Id))))
+                Limit(Text.Format(language, "suite.feed_received", h.Title), MaxTitle), Limit(h.Team.Name, MaxDetail),
+                "neutral", HandoverUrl(publicUrl, h.Id), Mine: true)))
             .Concat(acknowledged.Select(h => (At: h.AcknowledgedUtc!.Value, Item: new FeedItem(
                 Id("handover", h.Id, "acknowledged"), "activity", Rfc3339(h.AcknowledgedUtc!.Value, clock.Zone), null, false,
                 Limit(Text.Format(language, "suite.feed_acknowledged", h.Title), MaxTitle),
                 Limit(Text.Format(language, "suite.feed_acknowledged_by", h.AcknowledgedBy?.Name ?? "–"), MaxDetail),
-                "good", HandoverUrl(publicUrl, h.Id)))))
+                "good", HandoverUrl(publicUrl, h.Id), Mine: true))))
             .Concat(amendments.Select(a => (At: a.CreatedUtc, Item: new FeedItem(
                 Id("amendment", a.Id), "activity", Rfc3339(a.CreatedUtc, clock.Zone), null, false,
-                Limit(Text.Format(language, "suite.feed_amended", a.Handover.Title), MaxTitle), Limit(a.Reason, MaxDetail),
-                a.AcknowledgedUtc is null ? "warning" : "neutral", HandoverUrl(publicUrl, a.HandoverId)))));
+                Limit(Text.Format(language, "suite.feed_was_amended", a.Handover.Title), MaxTitle), Limit(a.Reason, MaxDetail),
+                "neutral", HandoverUrl(publicUrl, a.HandoverId), Mine: true))));
 
         return Sorted(agenda.Concat(activity), MaxItems);
     }
@@ -120,40 +125,58 @@ public static class SuiteFeed
     /// <summary>
     /// The person's open follow-ups due from <paramref name="first"/> to <paramref name="last"/> (inclusive), as all-day
     /// agenda items at the start of the due day in the clock's time zone, linked to the handover: at most
-    /// <paramref name="max"/>, the earliest first. The feed (one day) and the agenda (a range of days) share them, so a
-    /// follow-up has the same id in both.
+    /// <paramref name="max"/>, the earliest first. With <paramref name="all"/> (<c>scope=all</c>) also the handovers and
+    /// amendments that wait for the person's acknowledgement, on the day they came, until they are acknowledged. The feed
+    /// (one day) and the agenda (a range of days) share the items, so each has the same id in both, and the numbers of the
+    /// summary come from the same rule (<see cref="Waiting"/>). Every item is the person's own: follow-ups of others are
+    /// not in the numbers either.
     /// </summary>
     public static async Task<List<(DateTime At, FeedItem Item)>> AgendaAsync(HandoverDbContext db, Actor actor, DateOnly first, DateOnly last,
-        ZoneClock clock, string language, string publicUrl, int max, CancellationToken ct)
+        ZoneClock clock, string language, string publicUrl, int max, bool all, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(clock);
-        var userId = actor.UserId ?? 0;
-        var teams = await Access.VisibleTeamsAsync(db, actor, ct);
-        var followUps = db.FollowUps.AsNoTracking().Include(f => f.Handover).ThenInclude(h => h.Team)
-            .Where(f => f.AssigneeId == userId && f.Status == FollowUpStatus.Open && f.Handover.Status != HandoverStatus.Draft
-                && f.DueDate != null && f.DueDate >= first && f.DueDate <= last);
-        if (teams is not null)
-        {
-            followUps = followUps.Where(f => teams.Contains(f.Handover.TeamId));
-        }
-        var list = await followUps.OrderBy(f => f.DueDate).ThenBy(f => f.Id).Take(max).ToListAsync(ct);
+        var waiting = await Waiting.ForAsync(db, actor, ct);
         var today = clock.Today;
-        return [.. list.Select(f =>
+        var result = new List<(DateTime At, FeedItem Item)>();
+        void Add(string kind, int id, DateOnly day, string titleKey, string name, string detail, string tone, int handoverId)
         {
-            var at = clock.DayRange(f.DueDate!.Value).Start;
-            return (at, new FeedItem(
-                $"followup:{f.Id.ToString(CultureInfo.InvariantCulture)}",
-                "agenda",
-                Rfc3339(at, clock.Zone),
-                null,
-                true,
-                Limit(Text.Format(language, "suite.feed_followup_due", f.Title), MaxTitle),
-                Limit($"{f.Handover.Team.Name} · {f.Handover.Title}", MaxDetail),
-                f.DueDate < today ? "danger" : f.DueDate == today ? "warning" : "neutral",
-                HandoverUrl(publicUrl, f.HandoverId)));
-        })];
+            var at = clock.DayRange(day).Start;
+            result.Add((at, new FeedItem($"{kind}:{id.ToString(CultureInfo.InvariantCulture)}", "agenda", Rfc3339(at, clock.Zone), null, true,
+                Limit(Text.Format(language, titleKey, name), MaxTitle), Limit(detail, MaxDetail), tone, HandoverUrl(publicUrl, handoverId), Mine: true)));
+        }
+
+        var followUps = await waiting.FollowUps().Include(f => f.Handover).ThenInclude(h => h.Team)
+            .Where(f => f.DueDate != null && f.DueDate >= first && f.DueDate <= last)
+            .OrderBy(f => f.DueDate).ThenBy(f => f.Id).Take(max).ToListAsync(ct);
+        foreach (var f in followUps)
+        {
+            Add("followup", f.Id, f.DueDate!.Value, "suite.feed_followup_due", f.Title, $"{f.Handover.Team.Name} · {f.Handover.Title}",
+                f.DueDate < today ? "danger" : f.DueDate == today ? "warning" : "neutral", f.HandoverId);
+        }
+        if (!all)
+        {
+            return result;
+        }
+
+        var start = clock.DayRange(first).Start;
+        var end = clock.DayRange(last).End;
+        var handovers = await waiting.Handovers().Include(h => h.Team)
+            .Where(h => h.SubmittedUtc >= start && h.SubmittedUtc < end)
+            .OrderBy(h => h.SubmittedUtc).ThenBy(h => h.Id).Take(max).ToListAsync(ct);
+        foreach (var h in handovers)
+        {
+            Add("handover", h.Id, clock.LocalDate(h.SubmittedUtc!.Value), "suite.feed_submitted", h.Title, h.Team.Name, "warning", h.Id);
+        }
+        var amendments = await waiting.Amendments().Include(a => a.Handover)
+            .Where(a => a.CreatedUtc >= start && a.CreatedUtc < end)
+            .OrderBy(a => a.CreatedUtc).ThenBy(a => a.Id).Take(max).ToListAsync(ct);
+        foreach (var a in amendments)
+        {
+            Add("amendment", a.Id, clock.LocalDate(a.CreatedUtc), "suite.feed_amended", a.Handover.Title, a.Reason, "warning", a.HandoverId);
+        }
+        return result;
     }
 
     /// <summary>
