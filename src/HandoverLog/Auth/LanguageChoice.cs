@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 namespace HandoverLog.Auth;
 
 /// <summary>
-/// Takes a language into use for the person of a request: chosen with the app's own switch, or in JSP-IT Business Suite.
+/// Takes a language into use for the person of a request: chosen with the app's own switch, or in Business Suite.
 /// </summary>
 public static class LanguageChoice
 {

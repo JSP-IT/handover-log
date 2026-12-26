@@ -13,7 +13,7 @@ namespace HandoverLog.Suite;
 /// <summary>A kind of notification that the app can send to the person, with its translated name.</summary>
 public sealed record NotificationKind(string Id, string Label);
 
-/// <summary>One notification for the bell and the notification panel of the JSP-IT Business Suite dashboard.</summary>
+/// <summary>One notification for the bell and the notification panel of the Business Suite dashboard.</summary>
 public sealed record NotificationItem(
     string Id,
     string Kind,

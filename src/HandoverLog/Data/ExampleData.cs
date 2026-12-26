@@ -12,7 +12,7 @@ namespace HandoverLog.Data;
 public sealed record ExamplePerson(string Key, string FinnishName, string EnglishName, UserRole Role, string SuiteName);
 
 /// <summary>
-/// The example content shared by the sample data (Seed:SampleData) and the demo data of JSP-IT Business Suite: three
+/// The example content shared by the sample data (Seed:SampleData) and the demo data of Business Suite: three
 /// teams of a small Finnish company with their work areas, two handover templates, and a week of shift handovers with
 /// activities, follow-ups, acknowledgements and amendments, relative to now. The people come from the caller, who
 /// decides their addresses and whether they can sign in.

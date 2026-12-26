@@ -69,7 +69,7 @@ public sealed record TaskStatusInfo(string Status, DateTime? DoneUtc);
 public sealed record TaskStatusResult(TaskCallState State, IReadOnlyDictionary<string, TaskStatusInfo> Tasks);
 
 /// <summary>
-/// Sends follow-ups as tasks to the apps of JSP-IT Business Suite that take them (SUITE_TASK_URLS, such as Business
+/// Sends follow-ups as tasks to the apps of Business Suite that take them (SUITE_TASK_URLS, such as Business
 /// Checklists and Employee Onboarding) through their task endpoints: <c>GET /api/suite/tasks/targets</c>,
 /// <c>POST /api/suite/tasks</c> and <c>GET /api/suite/tasks?ids=</c>. Every call is made from the server with the
 /// signed-in person's own access token, so each app applies the person's own role. The answers are untrusted input:

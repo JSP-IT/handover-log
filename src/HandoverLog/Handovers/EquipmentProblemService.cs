@@ -14,7 +14,7 @@ public sealed record EquipmentProblemForm(EquipmentItem? Item, EquipmentProblemK
 public sealed record EquipmentProblemOutcome(EquipmentProblem Problem, EquipmentReportResult Result);
 
 /// <summary>
-/// Broken and missing items noted in a handover, reported to Equipment Checkout (JSP-IT Business Suite). A problem is
+/// Broken and missing items noted in a handover, reported to Equipment Checkout (Business Suite). A problem is
 /// stored first and then reported as the signed-in person; when Equipment Checkout cannot be reached or refuses, the
 /// problem stays with the reason, and trying again sends the same report with the same idempotency key. Anyone who can
 /// open a submitted handover may report, also after it has been acknowledged: a problem is work done after the shift,

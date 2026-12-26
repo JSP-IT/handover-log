@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace HandoverLog.Tests;
 
-/// <summary>The language of the app and of JSP-IT Business Suite are one: chosen in either, it holds in both.</summary>
+/// <summary>The language of the app and of Business Suite are one: chosen in either, it holds in both.</summary>
 public sealed partial class SuiteLanguageTests : IClassFixture<SuiteBarFixture>
 {
     private const string Page = "/history";

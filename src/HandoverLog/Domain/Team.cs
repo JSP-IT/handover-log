@@ -19,7 +19,7 @@ public sealed class Team
 
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
-    /// <summary>Added by the JSP-IT Business Suite demo data, which removes it again.</summary>
+    /// <summary>Added by the Business Suite demo data, which removes it again.</summary>
     public bool IsDemo { get; set; }
 
     public List<TeamMember> Members { get; set; } = [];

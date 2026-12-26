@@ -19,7 +19,7 @@ public sealed record DemoState(bool Present, int Items,
 public sealed record DemoResponse(int Contract, string App, DemoState Demo);
 
 /// <summary>
-/// The demo data of JSP-IT Business Suite: <c>GET</c> tells whether it is there (any role), <c>POST</c> adds one fresh set
+/// The demo data of Business Suite: <c>GET</c> tells whether it is there (any role), <c>POST</c> adds one fresh set
 /// and <c>DELETE</c> removes it (administrators). The checks are those of the summary and the feed.
 /// </summary>
 public static class SuiteDemo

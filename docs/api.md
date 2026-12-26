@@ -5,7 +5,7 @@ Handover Log has two kinds of machine interfaces:
 - the **versioned integration API** under `/api/v1`, for checklist apps, business calendars and other systems, with
   optional **webhook events**; this page describes them, and the OpenAPI 3.1 document
   ([`openapi.json`](openapi.json), served at `/api/v1/openapi.json`) is their exact reference;
-- the **JSP-IT Business Suite endpoints** under `/api/suite`, which exist only with single sign-on (see the end of
+- the **Business Suite endpoints** under `/api/suite`, which exist only with single sign-on (see the end of
   this page).
 
 Both follow the [JSP-IT application interoperability standard](https://github.com/JSP-IT-Solutions-Group/.github/blob/main/docs/interoperability/README.md)
@@ -205,9 +205,9 @@ function verify(secret, headers, rawBody) {
 
 Answer `2xx` quickly and do the work afterwards.
 
-## JSP-IT Business Suite endpoints
+## Business Suite endpoints
 
-With single sign-on configured, the app also implements integration contract 1 of the JSP-IT Business Suite: a
+With single sign-on configured, the app also implements integration contract 1 of the Business Suite: a
 dashboard summary, an activity feed, an agenda, notifications, demo data and a whole-installation export and import. They accept
 only a person's access token (not API keys), and answer `404` when single sign-on is off.
 

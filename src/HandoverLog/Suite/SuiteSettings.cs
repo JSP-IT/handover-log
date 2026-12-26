@@ -1,7 +1,7 @@
 namespace HandoverLog.Suite;
 
 /// <summary>
-/// Single sign-on and JSP-IT Business Suite settings (integration contract 1). They are plain configuration keys, so
+/// Single sign-on and Business Suite settings (integration contract 1). They are plain configuration keys, so
 /// the environment variables have the same names as in every other app of the suite: OIDC_ISSUER, OIDC_CLIENT_ID,
 /// OIDC_CLIENT_SECRET (or OIDC_CLIENT_SECRET_FILE), OIDC_PROVIDER_NAME, AUTH_LOCAL_LOGIN, SUITE_URL, SUITE_INTERNAL_URL,
 /// PUBLIC_URL, SUITE_EQUIPMENT_URL and SUITE_TASK_URLS. The public address may also come from Email:AppUrl, which the

@@ -10,7 +10,7 @@ public enum EquipmentProblemKind
 }
 
 /// <summary>
-/// A broken or missing item noted in a handover and reported to Equipment Checkout, an app of JSP-IT Business Suite.
+/// A broken or missing item noted in a handover and reported to Equipment Checkout, an app of Business Suite.
 /// The problem is stored here first and then reported there as the person who wrote it, so nothing is lost when
 /// Equipment Checkout cannot be reached; it is linked once Equipment Checkout has the report. A problem is not part of
 /// the handover's content (like a follow-up's progress, it is work done after the handover), so it can be reported also

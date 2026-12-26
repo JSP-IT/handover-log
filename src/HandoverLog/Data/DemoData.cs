@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HandoverLog.Data;
 
 /// <summary>
-/// The example data that JSP-IT Business Suite adds and removes with one button: the teams, work areas and templates of
+/// The example data that Business Suite adds and removes with one button: the teams, work areas and templates of
 /// a small Finnish company, fictitious colleagues and a week of their handovers around today, with a handover and a
 /// follow-up for the person who pressed the button (see <see cref="ExampleData"/>). Every row it adds is marked
 /// <c>IsDemo</c>, and <see cref="RemoveAsync"/> removes exactly those rows. Existing records are never changed when the

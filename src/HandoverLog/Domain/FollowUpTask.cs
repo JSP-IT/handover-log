@@ -1,7 +1,7 @@
 namespace HandoverLog.Domain;
 
 /// <summary>
-/// A follow-up sent as a task to another app of JSP-IT Business Suite, such as a one-off checklist in Business
+/// A follow-up sent as a task to another app of Business Suite, such as a one-off checklist in Business
 /// Checklists or a task of an onboarding in Employee Onboarding: the link to the task there and its status, as the
 /// other app last told it. One per follow-up and app: sending again to the same app gives the same task there (the
 /// idempotency key) and updates this record. When the task is done there, the follow-up is marked done here once
