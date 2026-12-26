@@ -617,22 +617,18 @@ public sealed class HandoverService(
         var userId = actor.UserId ?? 0;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var memberOf = await db.TeamMembers.Where(m => m.UserId == userId).Select(m => m.TeamId).ToListAsync(ct);
+        var waiting = await Waiting.ForAsync(db, actor, ct);
 
-        var toAcknowledge = await db.Handovers.AsNoTracking().Include(h => h.Team).Include(h => h.WorkArea).Include(h => h.Author).Include(h => h.FollowUps)
-            .Where(h => h.Status == HandoverStatus.Submitted && h.AuthorId != userId
-                && (h.RecipientId == userId || (h.RecipientId == null && memberOf.Contains(h.TeamId))))
+        var toAcknowledge = await waiting.Handovers().Include(h => h.Team).Include(h => h.WorkArea).Include(h => h.Author).Include(h => h.FollowUps)
             .OrderByDescending(h => h.Priority).ThenBy(h => h.SubmittedUtc).AsSplitQuery().ToListAsync(ct);
 
-        var amendments = await db.Amendments.AsNoTracking().Include(a => a.Handover).ThenInclude(h => h.Team).Include(a => a.Author)
-            .Where(a => a.AcknowledgedUtc == null && a.AuthorId != userId
-                && (a.Handover.AcknowledgedById == userId || a.Handover.RecipientId == userId
-                    || (a.Handover.RecipientId == null && memberOf.Contains(a.Handover.TeamId))))
+        var amendments = await waiting.Amendments().Include(a => a.Handover).ThenInclude(h => h.Team).Include(a => a.Author)
             .OrderBy(a => a.CreatedUtc).ToListAsync(ct);
 
         var drafts = await db.Handovers.AsNoTracking().Include(h => h.Team)
             .Where(h => h.Status == HandoverStatus.Draft && h.AuthorId == userId).OrderByDescending(h => h.UpdatedUtc).ToListAsync(ct);
 
-        var mine = await OpenFollowUps(db).Where(f => f.AssigneeId == userId).ToListAsync(ct);
+        var mine = await waiting.FollowUps().Include(f => f.Handover).ThenInclude(h => h.Team).Include(f => f.Assignee).Include(f => f.Tasks).ToListAsync(ct);
         var team = await OpenFollowUps(db).Where(f => f.AssigneeId == null && memberOf.Contains(f.Handover.TeamId)).ToListAsync(ct);
 
         var teams = await Access.VisibleTeamsAsync(db, actor, ct);

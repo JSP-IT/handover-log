@@ -11,7 +11,8 @@ public sealed record AgendaResponse(int Contract, string App, string From, strin
 
 /// <summary>
 /// The person's agenda over a range of days, for the calendars of JSP-IT Business Suite: the same agenda items as in the
-/// feed (the person's open follow-ups by their due day), with the same ids, for every day from <c>from</c> to <c>to</c>.
+/// feed (the person's open follow-ups by their due day), with the same ids, for every day from <c>from</c> to <c>to</c>. With
+/// <c>scope=all</c>, as the dashboard's "Today" asks, also what waits for the person's acknowledgement.
 /// </summary>
 public static class SuiteAgenda
 {
@@ -19,9 +20,12 @@ public static class SuiteAgenda
     public const int MaxItems = 500;
     public const int MaxDays = 92;
 
+    /// <summary>The <c>scope</c> that adds what waits for the person without a due date. Other values are ignored.</summary>
+    public const string AllScope = "all";
+
     public static void MapSuiteAgenda(this IEndpointRouteBuilder app) =>
         app.MapGet(Path, async (HttpContext http, SuiteSettings suite, AccountService accounts, IDbContextFactory<HandoverDbContext> dbFactory,
-            SettingsService settings, TimeProvider time, IConfiguration configuration, string? from, string? to, string? tz, CancellationToken ct) =>
+            SettingsService settings, TimeProvider time, IConfiguration configuration, string? from, string? to, string? tz, string? scope, CancellationToken ct) =>
         {
             var (user, language, error) = await SuiteSummary.AuthorizeAsync(http, suite, accounts, configuration, ct);
             if (user is null)
@@ -33,17 +37,21 @@ public static class SuiteAgenda
                 return SuiteFeed.Invalid(language, problem);
             }
 
-            var items = await ItemsAsync(Actor.For(user), first, last, clock, dbFactory, language, suite.PublicUrl, ct);
+            var items = await ItemsAsync(Actor.For(user), first, last, clock, dbFactory, language, suite.PublicUrl, scope == AllScope, ct);
             return Results.Json(new AgendaResponse(1, SuiteSummary.App, Day(first), Day(last), items));
         }).AllowAnonymous();
 
-    /// <summary>The person's open follow-ups due from <paramref name="first"/> to <paramref name="last"/>: at most 500, the earliest first.</summary>
+    /// <summary>
+    /// The person's open follow-ups due from <paramref name="first"/> to <paramref name="last"/>, and with
+    /// <paramref name="all"/> also the handovers and amendments that came on those days and still wait for their
+    /// acknowledgement: at most 500, the earliest first.
+    /// </summary>
     public static async Task<List<FeedItem>> ItemsAsync(Actor actor, DateOnly first, DateOnly last, ZoneClock clock,
-        IDbContextFactory<HandoverDbContext> dbFactory, string language, string publicUrl, CancellationToken ct)
+        IDbContextFactory<HandoverDbContext> dbFactory, string language, string publicUrl, bool all, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dbFactory);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var agenda = await SuiteFeed.AgendaAsync(db, actor, first, last, clock, language, publicUrl, MaxItems, ct);
+        var agenda = await SuiteFeed.AgendaAsync(db, actor, first, last, clock, language, publicUrl, MaxItems, all, ct);
         return SuiteFeed.Sorted(agenda, MaxItems);
     }
 

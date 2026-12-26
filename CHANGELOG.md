@@ -15,6 +15,17 @@ All notable changes to this project are documented in this file. The format is b
 - The example data that JSP-IT Business Suite adds has the evening shift handover about the broken tablet, which the
   example data of Equipment Checkout refers to, and tells the suite its address, so that the two can be linked.
 
+### Changed
+
+- "Today" on the suite's dashboard shows a handover or an amendment that waits for your acknowledgement every day until
+  it is acknowledged, not only on the day it came.
+- The dashboard's number of handovers to acknowledge counts amendments too, as the start page does. The start page, the
+  numbers and "Today" now follow the same rule.
+
+### Fixed
+
+- The start page no longer lists handovers and follow-ups of a team that you have left and that you cannot open.
+
 ## [0.4.5] - 2026-12-26
 
 ### Changed

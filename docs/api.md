@@ -214,12 +214,18 @@ only a person's access token (not API keys), and answer `404` when single sign-o
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/suite/summary` | Handovers to acknowledge, the person's open follow-ups, overdue follow-ups and drafts |
-| `GET /api/suite/feed` | The person's day: follow-ups due, handovers submitted for them to acknowledge, their own handovers acknowledged, and amendments to handovers they acknowledged |
-| `GET /api/suite/agenda` | The person's open follow-ups by their due day, over a range of up to 92 days |
+| `GET /api/suite/feed` | The person's day: follow-ups due, handovers and amendments that came on the day and wait for their acknowledgement, and as activity what they have acknowledged of these and their own handovers that others acknowledged |
+| `GET /api/suite/agenda` | The person's open follow-ups by their due day, over a range of up to 92 days. With `scope=all` also the handovers and amendments that wait for their acknowledgement, on the day they came, until they are acknowledged. An unknown `scope` is ignored |
 | `GET /api/suite/notifications` | What waits for the person, for the dashboard's bell: handovers and amendments to acknowledge, follow-ups given to them, and their follow-ups due soon or late, from `since` (RFC 3339; 30 days back without it) |
 | `GET`, `POST`, `DELETE /api/suite/demo` | Whether demo data is present; add it (administrators); remove it. When it is present, `records` in the answer has the address of the example handover that the example data of Equipment Checkout refers to (`handover-evening`) |
 | `GET /api/suite/export` | All the organisation's data as one versioned JSON document (administrators) |
 | `GET`, `POST /api/suite/import` | Whether an import is possible; import an export into an empty installation (administrators) |
+
+The start page, the numbers of the summary and the agenda with `scope=all` follow the same rule: what waits for the
+person in handovers that they can open. "Handovers to acknowledge" counts the amendments to acknowledge too, as the
+start page does, and the overdue follow-ups are the agenda's items with the tone `danger`. Follow-ups without a due
+date are in the summary's number of open follow-ups but have no day in the agenda. Every item has `mine`, which is
+always `true`, because the items are the person's own.
 
 Their error bodies carry `error` (a stable code, never translated) and `message` (in the language of
 `Accept-Language`), as those of `/api/v1` do, with the statuses of the suite contract:
