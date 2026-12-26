@@ -37,6 +37,7 @@ All notable changes to this project are documented in this file. The format is b
 - The start page no longer lists handovers and follow-ups of a team that you have left and that you cannot open.
 - After changing the password in a session that came from single sign-on, signing out ends the session at the sign-in
   service too.
+- Your account page fits the screen of a phone and no longer scrolls sideways.
 
 ## [0.4.5] - 2026-12-26
 
