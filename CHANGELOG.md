@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
+### Fixed
+
+- When a person opened the dashboard of Business Suite for the very first time, the dashboard could show an error for Handover Log, because several requests
+  tried to add the same new user at once. Now one of them adds the user and the others use it.
+
 ## [0.5.0] - 2026-12-26
 
 ### Security
@@ -244,7 +251,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/JSP-IT/handover-log/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/JSP-IT/handover-log/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/JSP-IT/handover-log/compare/v0.4.3...v0.4.4
