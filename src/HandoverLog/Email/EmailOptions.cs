@@ -30,7 +30,8 @@ public sealed class EmailOptions
 
     public string? From { get; set; }
 
-    public string FromName { get; set; } = "Handover Log";
+    /// <summary>The sender's name; when empty, the name of the app in the language of the person who gets the message.</summary>
+    public string? FromName { get; set; }
 
     /// <summary>Public address of the application, used for links in the messages.</summary>
     public string? AppUrl { get; set; }

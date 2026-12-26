@@ -517,6 +517,31 @@ public sealed class FollowUpTaskTests : IClassFixture<TaskFixture>
     }
 
     [Fact]
+    public async Task The_other_apps_have_their_Finnish_names_in_Finnish()
+    {
+        var (_, followUp) = await SentAsync("Korjaa lastauslaiturin ovi");
+        await using var db = await Db.CreateDbContextAsync();
+        var supervisor = db.Users.Where(u => u.Email == "supervisor@example.com");
+        await supervisor.ExecuteUpdateAsync(s => s.SetProperty(u => u.Locale, "fi"));
+        try
+        {
+            var client = await fixture.App.SignInAsync("supervisor@example.com");
+            var text = await SingleSignOnTests.TextAsync(await client.GetAsync(new Uri($"/handovers/{followUp.HandoverId}", UriKind.Relative)));
+
+            // The name comes from the app's id, also when it was saved in English.
+            Assert.Contains("Lähetetty tehtäväksi sovellukseen Tarkistuslistat: Korjaa lastauslaiturin ovi", text, StringComparison.Ordinal);
+            Assert.Contains("Tarkistuslistat: Korjaa lastauslaiturin ovi", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Business Checklists", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await supervisor.ExecuteUpdateAsync(s => s.SetProperty(u => u.Locale, "en"));
+        }
+        Assert.Equal("Tarkistuslistat", SuiteApps.Saved("Business Checklists", "fi"));
+        Assert.Equal("Maija Meikäläinen", SuiteApps.Saved("Maija Meikäläinen", "fi"));
+    }
+
+    [Fact]
     public async Task The_export_keeps_the_links_and_the_import_checks_them()
     {
         var (_, followUp) = await SentAsync("Check the forklift battery");

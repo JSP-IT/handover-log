@@ -13,7 +13,7 @@ A self-hosted application for **shift and responsibility handovers** in small bu
 and the **follow-ups** someone has to take care of, on a structured template. The next shift **acknowledges** it
 explicitly, and from then on the handover is **locked**: corrections are added as documented **amendments**, and
 everything is kept in a **searchable history** with an **audit trail**. PDF and CSV reports, optional email,
-Finnish and English.
+Finnish and English. In Finnish the app is called *Vuoronvaihto*.
 
 Handover Log records handovers between shifts; it does not plan the shifts themselves. Runs on your own server
 with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
@@ -354,7 +354,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `Email__Security` | `Auto` | `Auto`, `StartTls`, `SslOnConnect` or `None`. |
 | `Email__Username`, `Email__Password` | | SMTP credentials, if the server needs them. |
 | `Email__Password_FILE` | | A file that holds the SMTP password, such as a Docker secret, used when `Email__Password` is empty. It is read at the start and trimmed; a file that cannot be read stops the start. |
-| `Email__From`, `Email__FromName` | , `Handover Log` | Sender of the notifications. |
+| `Email__From`, `Email__FromName` | | Sender of the notifications. Without a name it is *Handover Log*, or *Vuoronvaihto* for those who use Finnish. |
 | `Email__AppUrl` | | Public address of the application, used for links in emails, and as `PUBLIC_URL` unless that is set. |
 | `PUBLIC_URL` | (`Email__AppUrl`) | The address people use, for example `https://handovers.example.com`. Needed with `OIDC_ISSUER`; also the base of the `url` fields of the API and the webhooks. |
 | `ISOLATED_MODE` | `false` | `true`: the application opens no outbound connections at all, whatever the other settings say (single sign-on, the suite features, email and webhooks are off). Any other value than `true` or `false` stops the start. See [Operating Modes](#operating-modes-and-deployment-options). |
@@ -434,6 +434,12 @@ Suite 0.11.0 or later):
   access token, which stays on the server; the answer is kept for a minute and refreshed every five minutes while the
   page is open. When the dashboard is down, slow (3-second limit) or the session has no token (a password sign-in, or
   a session from before a restart), there is no bell and no notice, and everything else works as before.
+- **One language.** Handover Log is in the language the person has chosen in the suite. The dashboard's link
+  (`/auth/oidc/login?next=...&lang=fi`) decides the first page, and a page opened in another way follows the `language`
+  of the suite bar: it is saved for the person and the page is loaded again once, unless the person has already typed
+  something (then the next page is in the new language). FI/EN in the top bar changes the language here at once and
+  tells the dashboard (`PUT /api/suite-bar/language`, at most 3 seconds), so that the other apps follow; if that fails,
+  the session keeps its own language. An administrator who changes another person's language changes it only here.
 
 ### Equipment problems to Equipment Checkout
 

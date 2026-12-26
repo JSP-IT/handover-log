@@ -1,6 +1,7 @@
 using HandoverLog.Domain;
 using HandoverLog.Handovers;
 using HandoverLog.Localization;
+using HandoverLog.Suite;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
@@ -133,7 +134,7 @@ public static class HandoverPdf
         var trail = NewTable(section, [(40, T("report.when")), (60, T("report.action")), (70, T("report.who"))]);
         foreach (var entry in view.Trail)
         {
-            AddRow(trail, When(entry.Utc), T("audit." + entry.Action), entry.ActorName);
+            AddRow(trail, When(entry.Utc), T("audit." + entry.Action), SuiteApps.Saved(entry.ActorName, language));
         }
 
         AddDisclaimer(section, T);

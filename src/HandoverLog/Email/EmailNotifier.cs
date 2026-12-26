@@ -166,7 +166,7 @@ public sealed class EmailNotifier(
             lines.Add(T("email.footer"));
 
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress(o.FromName, o.From!));
+            message.From.Add(new MailboxAddress(string.IsNullOrWhiteSpace(o.FromName) ? T("app.name") : o.FromName, o.From!));
             message.To.Add(new MailboxAddress(person.Name, person.Email));
             message.Subject = Text.Format(language, $"email.subject.{key}", handover.Title);
             message.Body = new TextPart("plain") { Text = string.Join("\n", lines) };
