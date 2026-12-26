@@ -62,6 +62,9 @@ same file names. The sample data follows the time of day, so start both containe
 
 ## Guidelines
 
+The lasting rules of the application, for people and AI agents alike, are in
+[.github/copilot-instructions.md](.github/copilot-instructions.md); [AGENTS.md](AGENTS.md) points there.
+
 - **Workflow rules belong in `HandoverService`** and the permissions in `Actor.cs`, never only in the user
   interface, and need tests. What an acknowledged handover may still change is decided by the triggers in
   `Data/Triggers.cs`; changing them needs a new migration for both databases.
