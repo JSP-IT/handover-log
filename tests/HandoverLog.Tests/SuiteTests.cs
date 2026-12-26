@@ -151,7 +151,7 @@ public sealed class DemoDataTests : IAsyncLifetime
         await using (var db = await app.Db.CreateDbContextAsync())
         {
             demoTeamId = (await db.Teams.SingleAsync(t => t.Name == "Warehouse")).Id;
-            demoUserId = (await db.Users.SingleAsync(u => u.Email == "oliver.oak@demo.invalid")).Id;
+            demoUserId = (await db.Users.SingleAsync(u => u.Email == "pekka.heinonen@demo.invalid")).Id;
         }
         var form = app.Form(new Team { Id = demoTeamId, Name = "Warehouse" }, "Real handover in a demo team");
         form.FollowUps.Clear();
@@ -167,7 +167,7 @@ public sealed class DemoDataTests : IAsyncLifetime
         {
             Assert.Equal(["Reception", "Warehouse"], await db.Teams.Select(t => t.Name).OrderBy(n => n).ToListAsync());
             Assert.Equal([own.Id, real.Id], await db.Handovers.OrderBy(h => h.Id).Select(h => h.Id).ToListAsync());
-            Assert.Equal(["helen@example.com", "oliver.oak@demo.invalid"], await db.Users.OrderBy(u => u.Email).Select(u => u.Email).ToListAsync());
+            Assert.Equal(["helen@example.com", "pekka.heinonen@demo.invalid"], await db.Users.OrderBy(u => u.Email).Select(u => u.Email).ToListAsync());
             Assert.Empty(await db.Templates.ToListAsync());
             Assert.Equal(3, (await db.WorkAreas.CountAsync(a => a.TeamId == demoTeamId)));
             Assert.DoesNotContain(await db.AuditEntries.Select(e => e.HandoverId).ToListAsync(), id => id is { } value && value != own.Id && value != real.Id);
@@ -281,7 +281,7 @@ public sealed class SuiteExportDataTests : IAsyncLifetime
         await using (var db = await app.Db.CreateDbContextAsync())
         {
             var varasto = await db.Teams.SingleAsync(t => t.Name == "Varasto");
-            var olli = await db.Users.SingleAsync(u => u.Email == "olli.oksanen@demo.invalid");
+            var pekka = await db.Users.SingleAsync(u => u.Email == "pekka.heinonen@demo.invalid");
             var admin = await db.Users.SingleAsync(u => u.Id == helen);
             var form = new HandoverForm
             {
@@ -291,7 +291,7 @@ public sealed class SuiteExportDataTests : IAsyncLifetime
                 ShiftEndUtc = app.Time.Now.UtcDateTime.AddHours(-2),
             };
             var real = await app.Handovers.CreateAsync(As(admin), form, submit: true);
-            await db.Handovers.Where(h => h.Id == real.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.RecipientId, olli.Id));
+            await db.Handovers.Where(h => h.Id == real.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.RecipientId, pekka.Id));
         }
     }
 
@@ -304,14 +304,14 @@ public sealed class SuiteExportDataTests : IAsyncLifetime
 
         Assert.Equal(("handover-log", "handover-log-suite-export", 1), ((string)document["app"]!, (string)document["format"]!, (int)document["formatVersion"]!));
         foreach (var secret in new[] { "passwordHash", "securityStamp", "oidcSubject", "isDemo", "lastImportId", "installationId", "searchText", "protectedSecret",
-            "Kylmähuone", "Eeva" })
+            "Kylmähuone", "Noora" })
         {
             Assert.DoesNotContain(secret, json, StringComparison.OrdinalIgnoreCase);
         }
 
         // The demo colleague who receives a real handover stays, as when the demo data is removed.
         var users = document["users"]!.AsArray();
-        Assert.Equal(["admin@example.com", "employee@example.com", "leo@example.com", "mikko@example.com", "oliver@example.com", "olli.oksanen@demo.invalid",
+        Assert.Equal(["admin@example.com", "employee@example.com", "leo@example.com", "mikko@example.com", "oliver@example.com", "pekka.heinonen@demo.invalid",
             "sofia@example.com", "supervisor@example.com", "timo@example.com"], users.Select(u => (string)u!["email"]!));
         Assert.Equal(Enumerable.Range(1, 9).Select(i => $"u{i}"), users.Select(u => (string)u!["ref"]!));
         Assert.False((bool)users[8]!["active"]!);
