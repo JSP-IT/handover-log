@@ -17,6 +17,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The link back to JSP-IT Business Suite is always first in the header, also on a phone, and no longer in the menu.
+- The header fits the screen at every width: the menu is behind the menu button until all of it fits on one row.
 - "Today" on the suite's dashboard shows a handover or an amendment that waits for your acknowledgement every day until
   it is acknowledged, not only on the day it came.
 - The dashboard's number of handovers to acknowledge counts amendments too, as the start page does. The start page, the

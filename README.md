@@ -363,7 +363,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `OIDC_CLIENT_SECRET` | | The client secret (or `OIDC_CLIENT_SECRET_FILE`, a file that holds it). |
 | `OIDC_PROVIDER_NAME` | | Name on the sign-in button. |
 | `AUTH_LOCAL_LOGIN` | `true` | `false` turns off password sign-in, the setup page and password changes when single sign-on is on. |
-| `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked from the header. With single sign-on, the header also gets the suite bar; see [below](#notifications-and-messages-in-the-suite). |
+| `SUITE_URL` | | Address of the JSP-IT Business Suite dashboard, linked first in the header at every screen width. With single sign-on, the header also gets the suite bar; see [below](#notifications-and-messages-in-the-suite). |
 | `SUITE_INTERNAL_URL` | (`SUITE_URL`) | The dashboard's internal address for the suite bar's calls from the server, for example `http://portal:8080`. |
 | `SUITE_EQUIPMENT_URL` | | Internal address of Equipment Checkout (0.3.0 or later), for example `http://equipment:8080`. With single sign-on, a handover's page then reports broken and missing equipment there; see [below](#equipment-problems-to-equipment-checkout). |
 | `SUITE_TASK_URLS` | | Internal addresses of the apps that take tasks, separated by commas, for example `http://checklists:3000,http://onboarding:8080`. With single sign-on, an open follow-up can then be sent as a task to Business Checklists or Employee Onboarding; see [below](#follow-ups-as-tasks-in-other-apps). |
@@ -420,7 +420,7 @@ Suite 0.11.0 or later):
   acknowledged or received, follow-ups given to them by someone else, and their open follow-ups that are due soon
   (from the day before the due day) or late (from the day after it, in the team's time zone). Only teams the person
   sees count, and nothing they did themselves. The dashboard keeps what has been read or dismissed.
-- **Suite bar.** Next to the link back to the dashboard the top bar shows a bell with the number of unread
+- **Suite bar.** The top bar shows a bell with the number of unread
   notifications; it opens the dashboard's notification panel. The administrators' messages appear as notices under
   the top bar, with *Read more* and *Dismiss*, which hides the message in every app. Handover Log asks the dashboard
   from its server after the page has appeared (`SUITE_INTERNAL_URL`, or `SUITE_URL` without it), with the person's own

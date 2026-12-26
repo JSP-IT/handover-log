@@ -634,6 +634,7 @@ public sealed class SuiteBarTests : IClassFixture<SuiteBarFixture>
         Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync(new Uri(SuiteBarClient.Path, UriKind.Relative))).StatusCode);
         var page = await client.GetStringAsync(new Uri("/history", UriKind.Relative));
         Assert.DoesNotContain("suite-bell", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("suite-link", page, StringComparison.Ordinal);
         Assert.Empty(dashboard.Requests);
     }
 }
