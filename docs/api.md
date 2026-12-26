@@ -227,6 +227,11 @@ start page does, and the overdue follow-ups are the agenda's items with the tone
 date are in the summary's number of open follow-ups but have no day in the agenda. Every item has `mine`, which is
 always `true`, because the items are the person's own.
 
+The provider of single sign-on also calls `POST /auth/oidc/backchannel-logout` with a signed `logout_token` in a form
+(OpenID Connect Back-Channel Logout 1.0), when a person signs out there. It answers an empty `200`, also when the app has
+no such session; `400` with `{"error": "invalid_request"}`; `503` with `{"error": "unavailable"}` when the provider's
+keys cannot be fetched; and `404` without single sign-on.
+
 Their error bodies carry `error` (a stable code, never translated) and `message` (in the language of
 `Accept-Language`), as those of `/api/v1` do, with the statuses of the suite contract:
 

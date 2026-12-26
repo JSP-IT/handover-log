@@ -37,6 +37,10 @@ error messages, and denial of service through a single request.
 - **Sessions:** an encrypted, `HttpOnly`, `SameSite=Strict` cookie (`Secure` with `Security__SecureCookies=true`;
   `SameSite=Lax` with single sign-on, because the session starts on the provider's redirect back). Changing the
   password or role, or deactivating the account, ends the other sessions, also in open pages.
+  Signing out at the single sign-on provider ends the sessions that came from there (OpenID Connect Back-Channel Logout).
+  `POST /auth/oidc/backchannel-logout` needs no cookie, because the provider's signed logout token is the authorization:
+  its signature, issuer, audience, times and event are checked, and an ID token or an access token is refused. The body
+  is limited to 64 KB, and a token with an unknown key cannot make the application fetch the provider's keys repeatedly.
 - **Authorization:** checked on the server for every action. Employees see the handovers of their own teams and
   drafts only of their own; nobody acknowledges their own handover; only the author edits a handover, and only
   until it is acknowledged. Administration requires the supervisor or administrator role.

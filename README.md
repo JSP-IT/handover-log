@@ -401,6 +401,13 @@ sign-on button.
   access, and a user deactivated in the application stays out.
 - **Single sign-on only.** With `AUTH_LOCAL_LOGIN=false` there is no password sign-in and no setup page; people
   and roles are managed at the provider.
+- **Signing out elsewhere** ends the application's session too: OpenID Connect Back-Channel Logout. Set the client's
+  back-channel logout URL at the provider to `/auth/oidc/backchannel-logout` at an address of the application that the
+  provider reaches, for example `http://handovers:8080/auth/oidc/backchannel-logout`, and have the session id (`sid`) sent
+  with it. When the person signs out, or an administrator ends their session at the provider, the application refuses the
+  cookies of that session at once, and a page that is open ends within a minute. Other browsers and password sessions go
+  on. The application remembers an ended session for at least 30 days and at least as long as its cookies live. If it does not answer
+  when the provider calls, its session lasts until it expires. Without single sign-on the address answers 404.
 - **Suite endpoints.** With single sign-on on, the application implements integration contract 1 of
   [JSP-IT Business Suite](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/integration.md): a dashboard
   summary (handovers to acknowledge, the person's open and overdue follow-ups, drafts), the "Today" feed and the
@@ -557,7 +564,8 @@ session lasts.
 - Passwords are hashed with ASP.NET Core Identity's PBKDF2 hasher and must be at least 10 characters. After five
   failed sign-ins the account is locked for 15 minutes; sign-in and setup are rate limited per IP address.
 - Sessions use an encrypted `HttpOnly`, `SameSite=Strict` cookie (`Lax` with single sign-on). Changing the
-  password or role, or deactivating an account, ends its other sessions, also in open browser tabs.
+  password or role, or deactivating an account, ends its other sessions, also in open browser tabs. Signing out at the
+  single sign-on provider ends the sessions that came from there.
 - Forms are protected against cross-site request forgery; every input is validated on the server. A strict
   Content Security Policy (no inline scripts or styles), `X-Frame-Options: DENY` and other security headers are
   sent with every response, and signed-in pages and reports are not cached.
