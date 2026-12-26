@@ -99,7 +99,7 @@ public static class DemoData
         var emails = (await db.Users.Select(u => u.Email).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         User Person(ExamplePerson p)
         {
-            var name = fi ? p.FinnishName : p.EnglishName;
+            var name = p.SuiteName;
             var local = Ascii(name.Replace(' ', '.'));
             var email = $"{local}@{EmailDomain}";
             for (var n = 2; !emails.Add(email); n++)

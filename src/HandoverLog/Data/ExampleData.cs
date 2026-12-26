@@ -5,8 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HandoverLog.Data;
 
-/// <summary>A fictitious person of the example data. The key is used for the sample sign-in addresses (key@example.com).</summary>
-public sealed record ExamplePerson(string Key, string FinnishName, string EnglishName, UserRole Role);
+/// <summary>
+/// A fictitious person of the example data. The key is used for the sample sign-in addresses (key@example.com). In the
+/// suite the person has <paramref name="SuiteName"/>, a name of the example company that the suite's apps share.
+/// </summary>
+public sealed record ExamplePerson(string Key, string FinnishName, string EnglishName, UserRole Role, string SuiteName);
 
 /// <summary>
 /// The example content shared by the sample data (Seed:SampleData) and the demo data of JSP-IT Business Suite: three
@@ -16,13 +19,13 @@ public sealed record ExamplePerson(string Key, string FinnishName, string Englis
 /// </summary>
 internal static class ExampleData
 {
-    public static readonly ExamplePerson Supervisor = new("supervisor", "Sanna Saarinen", "Sarah Shaw", UserRole.Supervisor);
-    public static readonly ExamplePerson Eeva = new("employee", "Eeva Esimerkki", "Emma Employee", UserRole.Employee);
-    public static readonly ExamplePerson Mikko = new("mikko", "Mikko Mäkelä", "Mike Miller", UserRole.Employee);
-    public static readonly ExamplePerson Olli = new("oliver", "Olli Oksanen", "Oliver Oak", UserRole.Employee);
-    public static readonly ExamplePerson Sofia = new("sofia", "Sofia Salo", "Sofia Stone", UserRole.Employee);
-    public static readonly ExamplePerson Leo = new("leo", "Leo Laine", "Leo Lake", UserRole.Employee);
-    public static readonly ExamplePerson Timo = new("timo", "Timo Tuominen", "Tom Turner", UserRole.Employee);
+    public static readonly ExamplePerson Supervisor = new("supervisor", "Sanna Saarinen", "Sarah Shaw", UserRole.Supervisor, "Sanna Koivisto");
+    public static readonly ExamplePerson Eeva = new("employee", "Eeva Esimerkki", "Emma Employee", UserRole.Employee, "Noora Salminen");
+    public static readonly ExamplePerson Mikko = new("mikko", "Mikko Mäkelä", "Mike Miller", UserRole.Employee, "Anna Mäkinen");
+    public static readonly ExamplePerson Olli = new("oliver", "Olli Oksanen", "Oliver Oak", UserRole.Employee, "Pekka Heinonen");
+    public static readonly ExamplePerson Sofia = new("sofia", "Sofia Salo", "Sofia Stone", UserRole.Employee, "Sofia Salo");
+    public static readonly ExamplePerson Leo = new("leo", "Leo Laine", "Leo Lake", UserRole.Employee, "Jari Salonen");
+    public static readonly ExamplePerson Timo = new("timo", "Timo Tuominen", "Tom Turner", UserRole.Employee, "Timo Korhonen");
 
     public static readonly IReadOnlyList<ExamplePerson> People = [Supervisor, Eeva, Mikko, Olli, Sofia, Leo, Timo];
 
