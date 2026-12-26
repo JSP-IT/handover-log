@@ -33,6 +33,8 @@ with SQLite or PostgreSQL. No paid services, external APIs or telemetry.
 - [What it is not](#what-it-is-not)
 - [Quick start](#quick-start)
 - [How a handover works](#how-a-handover-works)
+- [Operating Modes and Deployment Options](#operating-modes-and-deployment-options)
+- [Integrations with other JSP-IT applications](#integrations-with-other-jsp-it-applications)
 - [Roles](#roles)
 - [Time zones](#time-zones)
 - [Configuration](#configuration)
@@ -189,6 +191,119 @@ dotnet run --project src/HandoverLog        # Development settings, with the sam
 5. **Find it again.** *History* searches every handover; *Download PDF* and *Download CSV* give the same list as a
    report. The audit log shows every step with its time and person.
 
+## Operating Modes and Deployment Options
+
+Handover Log works on its own: it needs no other JSP-IT application, no single sign-on and no service on the internet.
+By default it runs as a server with its own user accounts.
+
+| Mode | Support | In this app |
+| --- | --- | --- |
+| Standalone | Supported | The default. Teams, templates, handovers and follow-ups are all in this one application. |
+| Server | Supported | The only way it runs. The shift that leaves and the shift that comes use the same installation. |
+| Local | Not supported | Handovers are never kept in the browser. On one's own computer it still runs as a server. |
+| Offline | Not supported | A handover is written, read and acknowledged with a live connection to the server. |
+| Isolated | Supported **from the next release** | `ISOLATED_MODE=true`: no connection leaves the application. Single sign-on, the suite features, email and webhooks are off; the whole handover workflow, reports and the [integration API](#integration-api-and-webhooks) work. |
+| Headless | Not supported | There is no command-line tool. Other systems can create and read handovers through the integration API, but the server runs the same way. |
+| Suite-integrated | Supported | Single sign-on, the dashboard's views and bell, equipment problems and follow-ups as tasks. |
+
+| | |
+| --- | --- |
+| Needs a server | Yes: a container, or a package for Linux, Windows or macOS |
+| Internet | Not needed to run; only for downloading the application, or when you set a provider, mail server or webhook receiver that is there |
+| Local network | Browsers must reach the server; the server must reach other services only when you have set them |
+| Sign-in | Own accounts with a password, [single sign-on](#single-sign-on-and-jsp-it-business-suite), or both; API keys for other systems |
+| Where the data is | SQLite file `/data/handover-log.db` in the `data` volume, or your PostgreSQL database |
+| Data this app owns | Handovers with their acknowledgements and amendments, follow-ups, teams, templates and the audit trail |
+| Synchronization | None. The status of a follow-up sent as a task is asked when somebody looks at it |
+| Backup and restore | [Copy the volume, or `pg_dump` and the volume](#backup-and-restore) |
+
+### When something is not available
+
+| Away | What happens |
+| --- | --- |
+| The application's server | Nobody can use the application: the server draws the pages. A browser that loses the connection says so and tries to connect again; what was typed but not saved can be lost. |
+| The single sign-on provider | Nobody can start a new single sign-on session. Sessions that are open go on, and password sign-in works unless `AUTH_LOCAL_LOGIN=false`. |
+| The suite's dashboard | No bell and no administrators' messages, and the link to the dashboard does not open. Everything else works. |
+| Equipment Checkout | The problem stays on the handover with the reason and a *Try again* button. |
+| Business Checklists or Employee Onboarding | The follow-up stays open and shows why it was not sent, or the last known status of its task. |
+| The mail server | The handover is saved as usual; the message is not sent and not tried again. |
+| A webhook receiver | The event is tried again for about a day, and the *Integrations* page shows the log. |
+
+### Examples
+
+**Alone, for one warehouse.** `docker compose up -d`, create the administrator, add the teams and people. New
+handovers wait in each person's inbox, so email is not needed.
+
+**In JSP-IT Business Suite.** The suite's Compose file sets everything. With your own provider and Equipment Checkout,
+give the settings to this application's `compose.yaml`:
+
+```bash
+PUBLIC_URL=https://handovers.example.com OIDC_ISSUER=https://auth.example.com/realms/jsp-suite \
+OIDC_CLIENT_SECRET=... SUITE_EQUIPMENT_URL=http://equipment:8080 docker compose up -d
+```
+
+**Isolated: no connections out, also when settings are left behind.**
+
+```bash
+ISOLATED_MODE=true docker compose up -d
+```
+
+No email or webhook is sent, and none is put in the queue, so turning the mode off sends no backlog. Webhook deliveries
+that waited already when the mode was turned on stay as they are and go on when it is turned off.
+
+The log names the settings that are ignored, never their values. Administrators see the badge *Isolated* on every page
+and the reason in the settings. People sign in with the application's own passwords, also when
+`AUTH_LOCAL_LOGIN=false`. If everybody has used single sign-on and no administrator has a password, the sign-in page
+leads to the setup page, which asks for a code from the server's log (`docker compose logs app`). Give the administrator's
+email address there: the person gets a password, keeps their data, and can give the others a password under **Users**.
+The code changes at every start, and the page closes when an administrator can sign in.
+
+**Limitations.** One organisation per installation. Emails that wait in memory are lost when the server restarts;
+webhook deliveries are in the database and are not. Isolated mode is about the server's own connections: a person can
+still open a link that leads elsewhere, and a system with an API key can still call this application. How the modes work
+in the whole suite: [Operating modes](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/operating-modes.md).
+
+## Integrations with other JSP-IT applications
+
+Every integration is optional, and Handover Log works fully without them.
+
+| Application | Integration | Data exchanged | Requirements |
+| --- | --- | --- | --- |
+| [Equipment Checkout](https://github.com/JSP-IT/equipment-checkout) 0.3.0 or later | [Reports broken or missing equipment](#equipment-problems-to-equipment-checkout) | Out: the problem, a note and a link to the handover. In: the equipment found by search, and the report's link | Single sign-on and `SUITE_EQUIPMENT_URL` here |
+| [Business Checklists](https://github.com/JSP-IT/business-checklists), [Employee Onboarding](https://github.com/JSP-IT/employee-onboarding) | [Sends a follow-up as a task](#follow-ups-as-tasks-in-other-apps) | Out: the title, details, due date, person's email address and a link. In: the task's link and status | Single sign-on and `SUITE_TASK_URLS` here |
+| [Business Calendar](https://github.com/JSP-IT/business-calendar), [Meeting Minutes](https://github.com/JSP-IT/meeting-minutes) | Shows the person's follow-ups among other dates | Out: the person's own open follow-ups by due day | Single sign-on here; `SUITE_AGENDA_URLS` in the other app |
+| [Dashboard of the suite](https://github.com/JSP-IT/jsp-business-suite) | Summary, "Today", bell, example data, moving to another installation | Out: the person's numbers, handovers to acknowledge, follow-ups, and an administrator's export. In: example data and an import | Single sign-on and `PUBLIC_URL` here |
+| Dashboard of the suite | [Bell and administrators' messages](#notifications-and-messages-in-the-suite) in the top bar | In: the number of unread notifications and the messages. Out: a dismissed message | Single sign-on and `SUITE_URL` here |
+| Any other system | [Integration API and webhooks](#integration-api-and-webhooks), PDF and CSV files | Out: handovers, follow-ups, calendar and events. In: a handover, or a completed follow-up | An API key; a webhook address |
+
+- **A cracked tablet.** The evening shift notes in the handover that a tablet's screen has cracked, finds the tablet in
+  the card *Equipment problems* and reports it, taken out of use. Equipment Checkout stops lending it, and its report
+  leads back to the handover.
+- **A repair to arrange.** The morning shift reads "Order a check of the cold room door seal" and sends the follow-up to
+  Business Checklists. When the checklist there is done, the follow-up here is marked done the next time somebody opens
+  it.
+- **What is due this week.** Business Calendar shows a person's follow-ups next to bookings and contract dates. It only
+  reads them; a follow-up is changed here.
+
+**Setting up.** [Single sign-on](#single-sign-on-and-jsp-it-business-suite) first, then the addresses in
+[Configuration](#configuration). A feature without its address is hidden. In JSP-IT Business Suite all is set for you.
+
+**Sign-in and roles.** Calls between the suite's applications are made with the signed-in person's own access token, so
+each application applies the role that the person has there. API keys are only for the integration API.
+
+**Who owns the data.** Handovers and follow-ups belong to Handover Log, equipment and its reports to Equipment
+Checkout, and tasks to the application that got them. Each keeps only a link and the last known status of the other's
+record. There is no shared database and no two-way synchronization.
+
+**When the other end is away or isolated.** Nothing is lost: see
+[When something is not available](#when-something-is-not-available). Sending again uses the same key, so it never makes
+a second report or task. When this application is isolated, the buttons for the other applications are hidden, links
+that were saved earlier stay, and the other applications say that they cannot reach Handover Log.
+
+**Limitations.** A follow-up that is changed after sending is not sent again. No system outside the suite has been
+tested with the API or the webhooks yet. Who uses whom in the whole suite:
+[App connections](https://github.com/JSP-IT/jsp-business-suite/blob/main/docs/app-connections.md).
+
 ## Roles
 
 | | Employee | Supervisor | Administrator |
@@ -242,6 +357,7 @@ Settings come from `appsettings.json` or environment variables (`__` separates t
 | `Email__From`, `Email__FromName` | , `Handover Log` | Sender of the notifications. |
 | `Email__AppUrl` | | Public address of the application, used for links in emails, and as `PUBLIC_URL` unless that is set. |
 | `PUBLIC_URL` | (`Email__AppUrl`) | The address people use, for example `https://handovers.example.com`. Needed with `OIDC_ISSUER`; also the base of the `url` fields of the API and the webhooks. |
+| `ISOLATED_MODE` | `false` | `true`: the application opens no outbound connections at all, whatever the other settings say (single sign-on, the suite features, email and webhooks are off). Any other value than `true` or `false` stops the start. See [Operating Modes](#operating-modes-and-deployment-options). |
 | `OIDC_ISSUER` | | Single sign-on provider, for example `https://auth.example.com/realms/jsp-suite`. Turns single sign-on on. |
 | `OIDC_CLIENT_ID` | `handover-log` | The application's client id at the provider. |
 | `OIDC_CLIENT_SECRET` | | The client secret (or `OIDC_CLIENT_SECRET_FILE`, a file that holds it). |
@@ -292,8 +408,7 @@ sign-on button.
   dashboard's bell, removable demo data, and an export and import of all the data for moving to another
   installation. They accept only the provider's access
   tokens for the application's client; see [docs/api.md](docs/api.md#jsp-it-business-suite-endpoints). They are
-  covered by automated tests against the contract with a simulated provider; this release has not yet been run
-  inside a suite installation.
+  covered by automated tests against the contract with a simulated provider.
 
 ### Notifications and messages in the suite
 
@@ -398,7 +513,7 @@ version **1.0.0**:
 
 | Area | In Handover Log | Tests |
 | --- | --- | --- |
-| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls another app only with `SUITE_EQUIPMENT_URL` (Equipment Checkout, with a time limit and nothing lost when it is down), `SUITE_TASK_URLS` (Business Checklists and Employee Onboarding, likewise) and, for the suite bar, the dashboard with `SUITE_URL` (3-second limit, no bar when it is down); webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `SuiteBarTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
+| 1. Independent deployment | Its own SQLite or PostgreSQL database; works fully with every integration setting empty, and with `ISOLATED_MODE=true` nothing leaves it; settings from environment variables, secrets also from files (`OIDC_CLIENT_SECRET_FILE`, `Email__Password_FILE`); `linux/amd64` and `linux/arm64` images with OCI labels. It calls another app only with `SUITE_EQUIPMENT_URL` (Equipment Checkout, with a time limit and nothing lost when it is down), `SUITE_TASK_URLS` (Business Checklists and Employee Onboarding, likewise) and, for the suite bar, the dashboard with `SUITE_URL` (3-second limit, no bar when it is down); webhooks are sent in the background. | `SingleSignOnWithPasswordsTests.Without_an_issuer_the_app_behaves_as_before`, `SuiteSettingsTests`, `IsolatedModeTests`, `SuiteBarTests`, `EmailSettingsTests`, `WebhookDeliveryTests.Nothing_is_queued_or_sent_without_an_enabled_endpoint`, and the Docker job of CI |
 | 2. Versioned REST APIs and OpenAPI | `/api/v1` described in OpenAPI 3.1; errors with `error` and `message` (on `/api/suite` too); `{"items", "nextCursor"}` lists; `ETag`, and `If-Match` with `412 version_mismatch`; `Cache-Control: no-store`; unknown request fields ignored. | `ApiTests`, `OpenApiExampleTests` (every example of the document against its schema), `SuiteEndpointTests`, and the CI step that lints the document with vacuum and the standard's ruleset |
 | 3. Identifiers | App id `handover-log`; a random installation id created at the first start; UUIDs for resources and events; people matched by email in an import. | `InteroperabilityTests` (`id`, `source`, `type` and `subject` against `common.schema.json`), `SuiteExportDataTests` (ids kept in a round trip) |
 | 4. Optional OpenID Connect | Authorization code flow with PKCE, `state` and `nonce`; linking by `sub`, then by verified email; bearer tokens for the API with the person's own permissions; `AUTH_LOCAL_LOGIN`. | `SingleSignOnTests`, `SsoLinkingTests`, `SsoIdentityTests`, `SuiteSettingsTests` |
