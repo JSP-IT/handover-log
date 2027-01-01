@@ -10,6 +10,11 @@ All notable changes to this project are documented in this file. The format is b
 
 - The coming Customer Management, Project Management and Invoicing are known by their names in both languages.
 
+### Fixed
+
+- Two quick presses of "Report" on a handover made two reports of the same equipment problem, both also in Equipment
+  Checkout. Now they make one.
+
 ## [0.5.1] - 2026-12-26
 
 ### Fixed
