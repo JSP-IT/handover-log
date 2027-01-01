@@ -6,9 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
 ### Changed
 
-- The coming Customer Management, Project Management and Invoicing are known by their names in both languages.
+- Customer Management, Project Management and Invoicing are known by their names in both languages.
 
 ### Fixed
 
@@ -260,7 +262,8 @@ The first release: shift and responsibility handovers with explicit acknowledgem
 - Docker image (chiseled, non-root, with a health check), Compose files, self-contained release packages, and
   fictional sample data.
 
-[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/JSP-IT/handover-log/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/JSP-IT/handover-log/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/JSP-IT/handover-log/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/JSP-IT/handover-log/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/JSP-IT/handover-log/compare/v0.4.4...v0.4.5
