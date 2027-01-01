@@ -240,6 +240,11 @@
 
     private async Task RunAsync(Func<Task<EquipmentProblemOutcome>> action)
     {
+        // The second press of a double click comes before the button is drawn as disabled.
+        if (busy)
+        {
+            return;
+        }
         busy = true;
         try
         {
