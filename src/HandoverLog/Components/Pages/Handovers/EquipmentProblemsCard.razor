@@ -227,6 +227,11 @@
 
     private async Task ReportAsync()
     {
+        // A second press can also come after the form was cleared. The button is then disabled, and the result stays.
+        if (selected is null)
+        {
+            return;
+        }
         var state = await AuthState;
         await RunAsync(() => Problems.ReportAsync(state.User, state.User.Actor(), HandoverId,
             new EquipmentProblemForm(selected, kind, note, takeOutOfUse)));
